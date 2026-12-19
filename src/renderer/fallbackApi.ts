@@ -27,7 +27,11 @@ export const fallbackApi: OrgDeskApi = {
   listOrgs: async () => result(structuredClone(state), 'sf org list --json'),
   login: async (req: LoginRequest) => {
     state = [
-      ...state.filter((o) => o.alias !== req.alias.trim()),
+      ...state.filter((o) => o.alias !== req.alias.trim()).map((o) => ({
+        ...o,
+        isDefault: req.setDefault ? false : o.isDefault,
+        isDefaultDevHub: req.setDefaultDevHub ? false : o.isDefaultDevHub,
+      })),
       {
         target: req.alias.trim(), alias: req.alias.trim(),
         username: `you@${req.alias.trim().toLowerCase()}.example`,
