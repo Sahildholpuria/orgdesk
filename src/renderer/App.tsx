@@ -48,7 +48,9 @@ export default function App() {
     if (data) {
       setOrgs(data);
       setSelected((prev) =>
-        prev && data.some((o) => o.target === prev) ? prev : data[0]?.target ?? null);
+        prev && data.some((o) => o.target === prev)
+          ? prev
+          : data.find((o) => o.isDefault)?.target ?? data[0]?.target ?? null);
     }
     setBusy(null);
   }, [record]);
@@ -306,7 +308,9 @@ function AddOrgDialog({ onClose, onDone, record }: {
   const [formError, setFormError] = useState<string | null>(null);
 
   const req = { kind, alias, instanceUrl, setDefault, setDefaultDevHub };
-  const preview = previewCommand('sf', commands.login(req));
+  const preview = previewCommand('sf', commands.login({
+    ...req, alias: alias.trim() || (kind === 'sandbox' ? 'UAT' : 'Prod'),
+  }));
 
   async function submit() {
     const aliasError = validateAlias(alias);
