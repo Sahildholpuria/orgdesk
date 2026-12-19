@@ -1,0 +1,79 @@
+{
+  "author": "Sahil Dholpuria",
+  "build": {
+    "appId": "in.sahildholpuria.orgdesk",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "linux": {
+      "category": "Development",
+      "target": [
+        "AppImage"
+      ]
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "allowToChangeInstallationDirectory": true,
+      "oneClick": false
+    },
+    "productName": "OrgDesk",
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "description": "OrgDesk \u2014 a friendly desktop GUI for the Salesforce CLI (sf) on macOS and Windows. Manage production, sandbox and scratch orgs without the terminal.",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "cross-env": "^10.0.0",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "main": "dist-electron/main.cjs",
+  "name": "orgdesk",
+  "private": true,
+  "scripts": {
+    "build": "npm run build:renderer && npm run build:main",
+    "build:main": "esbuild src/main/main.ts src/main/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.cjs",
+    "build:renderer": "vite build",
+    "dev": "vite --port 5173",
+    "dev:desktop": "npm run build:main && cross-env ORGDESK_DEV_URL=http://localhost:5173 electron .",
+    "dist": "npm run icon && npm run build && electron-builder",
+    "dist:mac": "npm run icon && npm run build && electron-builder --mac --arm64 --x64",
+    "dist:win": "npm run icon && npm run build && electron-builder --win --x64 --arm64",
+    "start": "npm run build && electron .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "icon": "node scripts/generate-icon.mjs"
+  },
+  "version": "0.1.0"
+}
