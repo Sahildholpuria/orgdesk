@@ -141,7 +141,11 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
   const args = commands.login(req);
   if (MOCK) {
     mockState = [
-      ...mockState.filter((o) => o.alias !== req.alias.trim()),
+      ...mockState.filter((o) => o.alias !== req.alias.trim()).map((o) => ({
+        ...o,
+        isDefault: req.setDefault ? false : o.isDefault,
+        isDefaultDevHub: req.setDefaultDevHub ? false : o.isDefaultDevHub,
+      })),
       {
         target: req.alias.trim(), alias: req.alias.trim(),
         username: `you@${req.alias.trim().toLowerCase()}.example`,
