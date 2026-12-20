@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.1.0 — Unreleased
+## 0.2.0 — 2026-12-20
+
+- Orgs are grouped into sections: Production, Sandboxes, Scratch orgs, Dev Hubs
+- Org limits with usage bars on the Overview tab
+- Apex tests tab: run all local tests or named classes, with code coverage
+- Debug logs tab: list logs and read them in the app
+- Deploy / Retrieve tab: pick a project folder, validate (dry run), deploy
+  with a test level, or retrieve — production deploys ask first
+- Rename an org's alias; download SOQL results as CSV
+- Fixes from v0.1.0 testing: opens on your default org, cleaner command preview
+
+## 0.1.0 — 2026-12-19
 
 First release.
 
