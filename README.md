@@ -6,16 +6,21 @@ OrgDesk is a thin, honest layer over Salesforce's official CLI (`sf`, formerly S
 
 > OrgDesk is a community project. It is not made by, endorsed by, or affiliated with Salesforce. Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.
 
-## What it does (v0.1)
+## What it does (v0.2)
 
 - **Add an org with buttons** — choose Sandbox, Production/Dev, or My Domain, give it an alias (e.g. `UAT`), and sign in on Salesforce's own login page in your browser. No terminal, no commands to remember.
-- **See every org** your computer is signed in to — production, sandboxes, scratch orgs and Dev Hubs — with search, kind badges, default/Dev Hub markers and scratch expiry.
+- **Orgs grouped into sections** — Production, Sandboxes, Scratch orgs and Dev Hubs, each with its own count — plus search, kind badges, default/Dev Hub markers and scratch expiry.
 - **Open an org** in your browser in one click.
 - **Set the default org / default Dev Hub.**
 - **Log out** of an org (with confirmation).
 - **Org details** — instance URL, org ID, edition, login URL, and full `sf org display` output with tokens removed.
-- **SOQL query runner** with a results table.
+- **Org limits** with usage bars (API requests, storage, async Apex…).
+- **Rename an alias** without touching your sign-in.
+- **SOQL query runner** with a results table and **CSV download**.
 - **Anonymous Apex runner**, with an extra confirmation on production orgs.
+- **Apex tests** — run all local tests or named classes, with code coverage and a pass/fail table.
+- **Debug logs** — list an org's logs and read them in the app.
+- **Deploy / Retrieve** — pick your Salesforce project folder, validate (dry run), deploy with a test level, or retrieve metadata. Production deploys ask first.
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
 - **Demo mode** — try the whole UI with sample orgs, no Salesforce CLI needed (see below).
 
