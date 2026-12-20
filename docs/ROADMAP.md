@@ -7,12 +7,15 @@
 - [x] SOQL runner, anonymous Apex runner
 - [x] Command log, demo mode, macOS + Windows builds in CI
 
-## v0.2 — Everyday jobs
-- [ ] Deploy & retrieve metadata (pick a project folder, preview, deploy)
-- [ ] Run Apex tests with results and coverage
-- [ ] Debug logs viewer
+## v0.2 — Everyday jobs (this release)
+- [x] Orgs grouped into Production / Sandbox / Scratch / Dev Hub sections
+- [x] Deploy & retrieve metadata (pick a project folder, validate, deploy)
+- [x] Run Apex tests with results and coverage
+- [x] Debug logs viewer
+- [x] Rename aliases
+- [x] Org limits with usage bars, SOQL CSV download
 - [ ] Create / delete scratch orgs and sandboxes
-- [ ] Rename aliases, clean up expired scratch orgs (`sf org list --clean`)
+- [ ] Clean up expired scratch orgs (`sf org list --clean`)
 
 ## v0.3 — Data
 - [ ] CSV / Excel / JSON import & export (Bulk API)
@@ -21,6 +24,6 @@
 
 ## Later
 - [ ] Signed + notarized macOS builds, signed Windows installer, auto-update
-- [ ] Org health checks (limits, API version, connected status)
+- [ ] Org health checks (API version, connected status)
 - [ ] Package build / install
 - [ ] Code scanning (Salesforce Code Analyzer)
