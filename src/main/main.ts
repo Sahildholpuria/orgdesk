@@ -1,7 +1,7 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import * as sf from './sf';
-import type { LoginRequest } from '../shared/types';
+import type { DeployRequest, LoginRequest, RetrieveRequest } from '../shared/types';
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -45,6 +45,25 @@ app.whenReady().then(() => {
     sf.query(String(target), String(soql)));
   ipcMain.handle('apex:run', (_e, target: string, code: string) =>
     sf.runApex(String(target), String(code)));
+  ipcMain.handle('orgs:limits', (_e, target: string) => sf.orgLimits(String(target)));
+  ipcMain.handle('apex:run-tests', (_e, target: string, classNames: string, coverage: boolean) =>
+    sf.runTests(String(target), String(classNames), Boolean(coverage)));
+  ipcMain.handle('apex:list-logs', (_e, target: string) => sf.listLogs(String(target)));
+  ipcMain.handle('apex:get-log', (_e, target: string, logId: string) =>
+    sf.getLog(String(target), String(logId)));
+  ipcMain.handle('project:deploy', (_e, target: string, req: DeployRequest) =>
+    sf.deploy(String(target), req));
+  ipcMain.handle('project:retrieve', (_e, target: string, req: RetrieveRequest) =>
+    sf.retrieve(String(target), req));
+  ipcMain.handle('orgs:rename-alias', (_e, username: string, oldAlias: string | undefined, newAlias: string) =>
+    sf.renameAlias(String(username), oldAlias ? String(oldAlias) : undefined, String(newAlias)));
+  ipcMain.handle('dialog:choose-folder', async () => {
+    const win = BrowserWindow.getFocusedWindow();
+    const result = win
+      ? await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+      : await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
   ipcMain.handle('shell:open-external', (_e, url: string) => {
     if (ALLOWED_EXTERNAL.some((prefix) => String(url).startsWith(prefix))) {
       return shell.openExternal(String(url));
