@@ -3,13 +3,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  commands, parseOrgList, parseSfJson, previewCommand, redact, redactText,
-  validateAlias, validateInstanceUrl,
+  commands, parseDebugLogs, parseLimits, parseLogBody, parseOrgList, parseSfJson,
+  parseTestResult, previewCommand, redact, redactText,
+  validateAlias, validateClassNames, validateInstanceUrl,
 } from '../shared/sfCore';
 import type {
-  ActionResult, CliStatus, CommandLogEntry, LoginRequest, Org, QueryResult,
+  ActionResult, ApexTestResult, CliStatus, CommandLogEntry, DebugLog, DeployRequest,
+  LoginRequest, Org, OrgLimit, QueryResult, RetrieveRequest,
 } from '../shared/types';
-import { mockOrgs, mockQuery } from './mock';
+import { mockLimits, mockLogBody, mockLogs, mockOrgs, mockQuery, mockTestResult } from './mock';
 
 const MOCK = process.env.ORGDESK_MOCK === '1';
 let binary: string | null = null;
@@ -29,10 +31,10 @@ function candidates(): string[] {
 
 interface RunOutput { code: number; stdout: string; stderr: string; durationMs: number }
 
-function run(bin: string, args: string[], timeoutMs = 120_000): Promise<RunOutput> {
+function run(bin: string, args: string[], timeoutMs = 120_000, cwd?: string): Promise<RunOutput> {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(bin, args, { shell: false, windowsHide: true });
+    const child = spawn(bin, args, { shell: false, windowsHide: true, cwd });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => child.kill(), timeoutMs);
@@ -88,6 +90,7 @@ async function exec<T>(
   args: string[],
   parse: (payload: ReturnType<typeof parseSfJson>) => T,
   timeoutMs?: number,
+  cwd?: string,
 ): Promise<ActionResult<T>> {
   const bin = await findBinary();
   if (!bin) {
@@ -99,7 +102,7 @@ async function exec<T>(
       log: logEntry('sf', args, out, false),
     };
   }
-  const out = await run(bin, args, timeoutMs);
+  const out = await run(bin, args, timeoutMs, cwd);
   const payload = parseSfJson(out.stdout);
   const ok = out.code === 0 && (payload.status === undefined || payload.status === 0);
   return {
@@ -281,4 +284,85 @@ export async function runApex(
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+
+export async function orgLimits(target: string): Promise<ActionResult<OrgLimit[]>> {
+  const args = commands.limits(target);
+  if (MOCK) return { ok: true, data: structuredClone(mockLimits), log: mockLog(args) };
+  return exec(args, (p) => parseLimits(p));
+}
+
+export async function runTests(
+  target: string, classNames: string, codeCoverage: boolean,
+): Promise<ActionResult<ApexTestResult>> {
+  const args = commands.runTests(target, classNames, codeCoverage);
+  const invalid = validateClassNames(classNames);
+  if (invalid) return { ok: false, error: invalid, log: mockLog(args) };
+  if (MOCK) return { ok: true, data: mockTestResult(classNames), log: mockLog(args) };
+  // Test runs can take a while; allow up to 35 minutes.
+  return exec(args, (p) => parseTestResult(p), 35 * 60_000);
+}
+
+export async function listLogs(target: string): Promise<ActionResult<DebugLog[]>> {
+  const args = commands.listLogs(target);
+  if (MOCK) return { ok: true, data: structuredClone(mockLogs), log: mockLog(args) };
+  return exec(args, (p) => parseDebugLogs(p));
+}
+
+export async function getLog(target: string, logId: string): Promise<ActionResult<string>> {
+  const args = commands.getLog(target, logId);
+  if (!/^[A-Za-z0-9]{15,18}$/.test(logId))
+    return { ok: false, error: 'That log ID does not look valid.', log: mockLog(args) };
+  if (MOCK) return { ok: true, data: mockLogBody, log: mockLog(args) };
+  return exec(args, (p) => parseLogBody(p));
+}
+
+export async function deploy(
+  target: string, req: DeployRequest,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.deploy(target, req);
+  if (!req.projectDir.trim())
+    return { ok: false, error: 'Choose your Salesforce project folder first.', log: mockLog(args) };
+  if (MOCK) {
+    return {
+      ok: true,
+      data: { status: req.dryRun ? 'Succeeded (validation only)' : 'Succeeded', numberComponentsDeployed: 12, numberComponentErrors: 0 },
+      log: mockLog(args),
+    };
+  }
+  return exec(args, (p) => redact((p.result ?? {}) as Record<string, unknown>) as Record<string, unknown>,
+    35 * 60_000, req.projectDir);
+}
+
+export async function retrieve(
+  target: string, req: RetrieveRequest,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.retrieve(target, req);
+  if (!req.projectDir.trim())
+    return { ok: false, error: 'Choose your Salesforce project folder first.', log: mockLog(args) };
+  if (MOCK) {
+    return { ok: true, data: { status: 'Succeeded', numberFilesRetrieved: 12 }, log: mockLog(args) };
+  }
+  return exec(args, (p) => redact((p.result ?? {}) as Record<string, unknown>) as Record<string, unknown>,
+    35 * 60_000, req.projectDir);
+}
+
+export async function renameAlias(
+  username: string, oldAlias: string | undefined, newAlias: string,
+): Promise<ActionResult<Org[]>> {
+  const alias = newAlias.trim();
+  const invalid = validateAlias(alias);
+  const args = commands.aliasSet(alias, username);
+  if (invalid) return { ok: false, error: invalid, log: mockLog(args) };
+  if (MOCK) {
+    mockState = mockState.map((o) =>
+      o.username === username ? { ...o, alias, target: alias } : o);
+    return { ok: true, data: structuredClone(mockState), log: mockLog(args) };
+  }
+  const res = await exec(args, () => undefined);
+  if (!res.ok) return { ok: false, error: res.error, log: res.log };
+  if (oldAlias && oldAlias !== alias) await exec(commands.aliasUnset(oldAlias), () => undefined);
+  const refreshed = await listOrgs();
+  return { ok: true, data: refreshed.data ?? [], log: res.log };
 }
