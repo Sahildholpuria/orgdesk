@@ -97,3 +97,68 @@ describe('parseSfJson', () => {
     expect(parseSfJson('no json')).toEqual({});
   });
 });
+
+import {
+  parseDebugLogs, parseLimits, parseLogBody, parseTestResult, validateClassNames,
+} from '../src/shared/sfCore';
+
+describe('v0.2 commands', () => {
+  it('builds limits / tests / logs commands', () => {
+    expect(commands.limits('UAT')).toEqual(
+      ['org', 'list', 'limits', '--target-org', 'UAT', '--json']);
+    expect(commands.runTests('UAT', 'A_Test, B_Test', true)).toEqual(
+      ['apex', 'run', 'test', '--target-org', 'UAT', '--wait', '30',
+       '--class-names', 'A_Test,B_Test', '--code-coverage', '--json']);
+    expect(commands.runTests('UAT', '', false)).not.toContain('--class-names');
+    expect(commands.listLogs('UAT')).toContain('list');
+    expect(commands.getLog('UAT', '07L000000000001')).toContain('--log-id');
+  });
+
+  it('builds deploy (dry-run) and retrieve commands', () => {
+    const deploy = commands.deploy('UAT', {
+      projectDir: '/tmp/proj', sourceDir: 'force-app', testLevel: 'RunLocalTests', dryRun: true,
+    });
+    expect(deploy).toEqual(['project', 'deploy', 'start', '--target-org', 'UAT', '--wait', '30',
+      '--source-dir', 'force-app', '--test-level', 'RunLocalTests', '--dry-run', '--json']);
+    const meta = commands.deploy('Prod', {
+      projectDir: '/tmp/proj', sourceDir: 'force-app', metadata: 'ApexClass:Foo',
+      testLevel: 'NoTestRun', dryRun: false,
+    });
+    expect(meta).toContain('--metadata');
+    expect(meta).not.toContain('--dry-run');
+    expect(commands.retrieve('UAT', { projectDir: '/tmp/proj', sourceDir: 'force-app' }))
+      .toContain('retrieve');
+    expect(commands.aliasSet('UAT2', 'a@acme.com.uat'))
+      .toEqual(['alias', 'set', 'UAT2=a@acme.com.uat', '--json']);
+  });
+
+  it('parses limits, test results and debug logs', () => {
+    const limits = parseLimits({ result: [
+      { name: 'DailyApiRequests', max: 1000, remaining: 250 },
+      { name: 'DataStorageMB', max: 100, remaining: 90 },
+    ] });
+    expect(limits[0].name).toBe('DailyApiRequests');
+    expect(limits[0].remaining).toBe(250);
+
+    const tests = parseTestResult({ result: {
+      summary: { outcome: 'Passed', passing: 2, failing: 0 },
+      tests: [{ MethodName: 'a', Outcome: 'Pass' }],
+    } });
+    expect(tests.summary.passing).toBe(2);
+    expect(tests.tests).toHaveLength(1);
+
+    const logs = parseDebugLogs({ result: [
+      { Id: '07L000000000001', Operation: 'ExecuteAnonymous', Status: 'Success', LogLength: 1024 },
+      { Operation: 'no id' },
+    ] });
+    expect(logs).toHaveLength(1);
+    expect(logs[0].operation).toBe('ExecuteAnonymous');
+    expect(parseLogBody({ result: [{ log: 'hello' }] })).toBe('hello');
+  });
+
+  it('validates test class names', () => {
+    expect(validateClassNames('')).toBeNull();
+    expect(validateClassNames('FooTest, Bar_Test')).toBeNull();
+    expect(validateClassNames('Foo; rm -rf')).not.toBeNull();
+  });
+});
