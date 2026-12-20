@@ -59,6 +59,42 @@ export interface QueryResult {
   records: Record<string, unknown>[];
 }
 
+export interface OrgLimit {
+  name: string;
+  max: number;
+  remaining: number;
+}
+
+export interface ApexTestResult {
+  summary: Record<string, unknown>;
+  tests: Record<string, unknown>[];
+}
+
+export interface DebugLog {
+  id: string;
+  operation?: string;
+  status?: string;
+  startTime?: string;
+  logLength?: number;
+  logUser?: string;
+}
+
+export type TestLevel = 'NoTestRun' | 'RunSpecifiedTests' | 'RunLocalTests' | 'RunAllTestsInOrg';
+
+export interface DeployRequest {
+  projectDir: string;
+  sourceDir: string;
+  metadata?: string;
+  testLevel: TestLevel;
+  dryRun: boolean;
+}
+
+export interface RetrieveRequest {
+  projectDir: string;
+  sourceDir: string;
+  metadata?: string;
+}
+
 export interface OrgDeskApi {
   cliStatus(): Promise<CliStatus>;
   listOrgs(): Promise<ActionResult<Org[]>>;
@@ -71,6 +107,14 @@ export interface OrgDeskApi {
   query(target: string, soql: string): Promise<ActionResult<QueryResult>>;
   runApex(target: string, code: string): Promise<ActionResult<Record<string, unknown>>>;
   openExternal(url: string): Promise<void>;
+  orgLimits(target: string): Promise<ActionResult<OrgLimit[]>>;
+  runTests(target: string, classNames: string, codeCoverage: boolean): Promise<ActionResult<ApexTestResult>>;
+  listLogs(target: string): Promise<ActionResult<DebugLog[]>>;
+  getLog(target: string, logId: string): Promise<ActionResult<string>>;
+  deploy(target: string, req: DeployRequest): Promise<ActionResult<Record<string, unknown>>>;
+  retrieve(target: string, req: RetrieveRequest): Promise<ActionResult<Record<string, unknown>>>;
+  renameAlias(username: string, oldAlias: string | undefined, newAlias: string): Promise<ActionResult<Org[]>>;
+  chooseFolder(): Promise<string | null>;
 }
 
 declare global {
