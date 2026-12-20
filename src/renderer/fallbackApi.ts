@@ -1,4 +1,4 @@
-import { mockOrgs, mockQuery } from '../main/mock';
+import { mockLimits, mockLogBody, mockLogs, mockOrgs, mockQuery, mockTestResult } from '../main/mock';
 import type { ActionResult, LoginRequest, Org, OrgDeskApi } from '../shared/types';
 
 /**
@@ -64,4 +64,18 @@ export const fallbackApi: OrgDeskApi = {
     result({ success: true, compiled: true, logs: 'Demo mode: Apex was not executed.' },
       `sf apex run --target-org ${target}`),
   openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
+  orgLimits: async (target) => result(structuredClone(mockLimits), `sf org list limits --target-org ${target}`),
+  runTests: async (target, classNames) => result(mockTestResult(classNames), `sf apex run test --target-org ${target}`),
+  listLogs: async (target) => result(structuredClone(mockLogs), `sf apex list log --target-org ${target}`),
+  getLog: async (target, logId) => result(mockLogBody, `sf apex get log --target-org ${target} --log-id ${logId}`),
+  deploy: async (target, req) => result(
+    { status: req.dryRun ? 'Succeeded (validation only)' : 'Succeeded', numberComponentsDeployed: 12 },
+    `sf project deploy start --target-org ${target}`),
+  retrieve: async (target) => result(
+    { status: 'Succeeded', numberFilesRetrieved: 12 }, `sf project retrieve start --target-org ${target}`),
+  renameAlias: async (username, _old, newAlias) => {
+    state = state.map((o) => o.username === username ? { ...o, alias: newAlias, target: newAlias } : o);
+    return result(structuredClone(state), `sf alias set ${newAlias}=${username}`);
+  },
+  chooseFolder: async () => '/demo/salesforce-project',
 };
