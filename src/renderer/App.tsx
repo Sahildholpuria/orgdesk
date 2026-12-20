@@ -3,7 +3,8 @@ import {
   commands, isProduction, previewCommand, validateAlias, validateInstanceUrl,
 } from '../shared/sfCore';
 import type {
-  ActionResult, CliStatus, CommandLogEntry, LoginKind, Org, QueryResult,
+  ActionResult, ApexTestResult, CliStatus, CommandLogEntry, DebugLog, LoginKind,
+  Org, OrgLimit, QueryResult, TestLevel,
 } from '../shared/types';
 import { fallbackApi } from './fallbackApi';
 
@@ -13,12 +14,24 @@ const KIND_LABEL: Record<Org['kind'], string> = {
   devhub: 'Dev Hub', other: 'Org',
 };
 
+/** Sidebar sections, in the order people think about their orgs. */
+const ORG_SECTIONS: { kind: Org['kind']; title: string; match: (o: Org) => boolean }[] = [
+  // A Dev Hub is usually also a production org, so it appears in both sections,
+  // exactly like the buckets in `sf org list`.
+  { kind: 'production', title: 'Production', match: (o) => o.kind === 'production' || o.kind === 'devhub' },
+  { kind: 'sandbox', title: 'Sandboxes', match: (o) => o.kind === 'sandbox' },
+  { kind: 'scratch', title: 'Scratch orgs', match: (o) => o.kind === 'scratch' },
+  { kind: 'devhub', title: 'Dev Hubs', match: (o) => o.kind === 'devhub' || o.isDefaultDevHub },
+  { kind: 'other', title: 'Other orgs', match: (o) => o.kind === 'other' },
+];
+
 export default function App() {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'overview' | 'soql' | 'apex'>('overview');
+  const [tab, setTab] = useState<
+    'overview' | 'soql' | 'apex' | 'tests' | 'logs' | 'deploy'>('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,19 +116,35 @@ export default function App() {
         />
 
         <nav className="org-list" aria-label="Authenticated orgs">
-          {filtered.map((o) => (
-            <button
-              key={o.username}
-              className={`org-item ${org?.username === o.username ? 'active' : ''}`}
-              onClick={() => setSelected(o.target)}
-            >
-              <span className={`dot ${o.kind}`} aria-hidden />
-              <span className="org-item-text">
-                <strong>{o.alias ?? o.username}</strong>
-                <small>{KIND_LABEL[o.kind]}{o.isDefault ? ' · default' : ''}</small>
-              </span>
-            </button>
-          ))}
+          {ORG_SECTIONS.map((section) => {
+            const inSection = filtered.filter(section.match);
+            if (inSection.length === 0) return null;
+            return (
+              <div key={section.kind} className="org-section">
+                <div className="org-section-title">
+                  <span>{section.title}</span>
+                  <span className="count">{inSection.length}</span>
+                </div>
+                {inSection.map((o) => (
+                  <button
+                    key={`${section.kind}-${o.username}`}
+                    className={`org-item ${org?.username === o.username ? 'active' : ''}`}
+                    onClick={() => setSelected(o.target)}
+                  >
+                    <span className={`dot ${o.kind}`} aria-hidden />
+                    <span className="org-item-text">
+                      <strong>{o.alias ?? o.username}</strong>
+                      <small>
+                        {o.username}
+                        {o.isDefault ? ' · default' : ''}
+                        {o.isDefaultDevHub ? ' · Dev Hub' : ''}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
           {filtered.length === 0 && (
             <p className="muted pad">
               {orgs.length === 0
@@ -222,10 +251,17 @@ export default function App() {
             </header>
 
             <div className="tabs" role="tablist">
-              {(['overview', 'soql', 'apex'] as const).map((t) => (
+              {([
+                ['overview', 'Overview'],
+                ['soql', 'SOQL query'],
+                ['apex', 'Anonymous Apex'],
+                ['tests', 'Apex tests'],
+                ['logs', 'Debug logs'],
+                ['deploy', 'Deploy / Retrieve'],
+              ] as const).map(([t, label]) => (
                 <button key={t} role="tab" aria-selected={tab === t}
                   className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-                  {t === 'overview' ? 'Overview' : t === 'soql' ? 'SOQL query' : 'Anonymous Apex'}
+                  {label}
                 </button>
               ))}
             </div>
@@ -248,11 +284,21 @@ export default function App() {
                 <p className="muted small">
                   Access tokens are removed by OrgDesk before details are shown.
                 </p>
+                <LimitsPanel org={org} act={act} />
+                <RenameAlias org={org} busy={busy !== null} onRename={async (alias) => {
+                  const data = await act('rename',
+                    () => api.renameAlias(org.username, org.alias, alias),
+                    `Alias changed to ${alias}.`);
+                  if (data) { setOrgs(data); setSelected(alias); }
+                }} />
               </section>
             )}
 
             {tab === 'soql' && <SoqlPanel org={org} act={act} />}
             {tab === 'apex' && <ApexPanel org={org} act={act} />}
+            {tab === 'tests' && <TestsPanel org={org} act={act} />}
+            {tab === 'logs' && <LogsPanel org={org} act={act} />}
+            {tab === 'deploy' && <DeployPanel org={org} act={act} />}
           </>
         )}
 
@@ -431,6 +477,9 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
           {running ? 'Running…' : 'Run query'}
         </button>
         {result && <span className="muted">{result.totalSize} record(s)</span>}
+        {result && result.records.length > 0 && (
+          <button onClick={() => downloadCsv(org.target, result)}>Download CSV</button>
+        )}
       </div>
       {result && result.records.length > 0 && (
         <div className="table-wrap">
@@ -478,6 +527,270 @@ function ApexPanel({ org, act }: { org: Org; act: Act }) {
         {running ? 'Running…' : 'Run Apex'}
       </button>
       {output && <pre className="output">{output}</pre>}
+    </section>
+  );
+}
+
+function downloadCsv(target: string, result: QueryResult) {
+  const columns = result.records[0] ? Object.keys(result.records[0]) : [];
+  const esc = (v: unknown) => {
+    const text = v === null || v === undefined ? ''
+      : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const csv = [columns.join(','),
+    ...result.records.map((rec) => columns.map((c) => esc(rec[c])).join(','))].join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `orgdesk-${target}-query.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function LimitsPanel({ org, act }: { org: Org; act: Act }) {
+  const [limits, setLimits] = useState<OrgLimit[] | null>(null);
+  const [running, setRunning] = useState(false);
+  useEffect(() => { setLimits(null); }, [org.target]);
+  return (
+    <div className="subpanel">
+      <div className="row">
+        <h3>Org limits</h3>
+        <button disabled={running} onClick={async () => {
+          setRunning(true);
+          const data = await act('limits', () => api.orgLimits(org.target));
+          setRunning(false);
+          if (data) setLimits(data);
+        }}>
+          {running ? 'Loading…' : limits ? 'Refresh limits' : 'Load org limits'}
+        </button>
+      </div>
+      {limits && (
+        <div className="limits">
+          {limits.map((limit) => {
+            const used = limit.max > 0 ? Math.min(100, ((limit.max - limit.remaining) / limit.max) * 100) : 0;
+            return (
+              <div key={limit.name} className="limit-row">
+                <span className="limit-name">{limit.name}</span>
+                <span className="limit-bar" aria-hidden>
+                  <span className={used > 90 ? 'fill bad' : used > 70 ? 'fill warn' : 'fill'}
+                    style={{ width: `${used}%` }} />
+                </span>
+                <span className="muted small">
+                  {limit.remaining.toLocaleString()} / {limit.max.toLocaleString()} left
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RenameAlias({ org, busy, onRename }: {
+  org: Org; busy: boolean; onRename: (alias: string) => Promise<void>;
+}) {
+  const [alias, setAlias] = useState('');
+  return (
+    <div className="subpanel">
+      <h3>Rename alias</h3>
+      <div className="row">
+        <input placeholder={org.alias ?? 'New alias'} value={alias}
+          onChange={(e) => setAlias(e.target.value)} aria-label="New alias" />
+        <button disabled={busy || !alias.trim() || alias.trim() === org.alias}
+          onClick={() => void onRename(alias.trim())}>
+          Rename
+        </button>
+      </div>
+      <p className="muted small">Runs <code>sf alias set</code>; your sign-in is untouched.</p>
+    </div>
+  );
+}
+
+function TestsPanel({ org, act }: { org: Org; act: Act }) {
+  const [classNames, setClassNames] = useState('');
+  const [coverage, setCoverage] = useState(true);
+  const [result, setResult] = useState<ApexTestResult | null>(null);
+  const [running, setRunning] = useState(false);
+  const summary = result?.summary ?? {};
+  return (
+    <section className="card">
+      <label htmlFor="test-classes">Apex test classes in {org.target} (optional)</label>
+      <input id="test-classes" placeholder="AccountServiceTest, OrderTriggerTest — leave empty for all local tests"
+        value={classNames} onChange={(e) => setClassNames(e.target.value)} />
+      <label className="check">
+        <input type="checkbox" checked={coverage}
+          onChange={(e) => setCoverage(e.target.checked)} />
+        Include code coverage
+      </label>
+      <button className="primary" disabled={running} onClick={async () => {
+        setRunning(true);
+        const data = await act('tests', () => api.runTests(org.target, classNames, coverage));
+        setRunning(false);
+        if (data) setResult(data);
+      }}>
+        {running ? 'Running tests… (can take a few minutes)' : 'Run Apex tests'}
+      </button>
+      {result && (
+        <>
+          <div className="badges">
+            <span className="badge">{String(summary.outcome ?? 'Finished')}</span>
+            <span className="badge">{String(summary.passing ?? 0)} passed</span>
+            <span className="badge">{String(summary.failing ?? 0)} failed</span>
+            {summary.orgWideCoverage !== undefined &&
+              <span className="badge">Org coverage {String(summary.orgWideCoverage)}</span>}
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Class</th><th>Method</th><th>Outcome</th><th>Message</th></tr></thead>
+              <tbody>
+                {result.tests.map((t, i) => {
+                  const cls = t.ApexClass as { Name?: string } | undefined;
+                  return (
+                    <tr key={i}>
+                      <td>{cls?.Name ?? String(t.ApexClassId ?? '')}</td>
+                      <td>{String(t.MethodName ?? '')}</td>
+                      <td className={t.Outcome === 'Pass' ? 'ok-text' : 'bad-text'}>
+                        {String(t.Outcome ?? '')}
+                      </td>
+                      <td>{String(t.Message ?? '')}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function LogsPanel({ org, act }: { org: Org; act: Act }) {
+  const [logs, setLogs] = useState<DebugLog[] | null>(null);
+  const [body, setBody] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>Debug logs in {org.target}</h3>
+        <button className="primary" disabled={running} onClick={async () => {
+          setRunning(true);
+          const data = await act('logs', () => api.listLogs(org.target));
+          setRunning(false);
+          if (data) { setLogs(data); setBody(null); }
+        }}>
+          {running ? 'Loading…' : logs ? 'Refresh logs' : 'Load debug logs'}
+        </button>
+      </div>
+      {logs && logs.length === 0 && (
+        <p className="muted">No debug logs found. Logs appear after Apex runs with a debug level set for your user.</p>
+      )}
+      {logs && logs.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Started</th><th>Operation</th><th>Status</th><th>Size</th><th /></tr></thead>
+            <tbody>
+              {logs.map((log) => (
+                <tr key={log.id}>
+                  <td>{log.startTime ?? log.id}</td>
+                  <td>{log.operation ?? ''}</td>
+                  <td>{log.status ?? ''}</td>
+                  <td>{log.logLength ? `${Math.round(log.logLength / 1024)} KB` : ''}</td>
+                  <td>
+                    <button disabled={running} onClick={async () => {
+                      setRunning(true);
+                      const data = await act('log', () => api.getLog(org.target, log.id));
+                      setRunning(false);
+                      if (data) setBody(data);
+                    }}>View</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {body && <pre className="output">{body}</pre>}
+    </section>
+  );
+}
+
+function DeployPanel({ org, act }: { org: Org; act: Act }) {
+  const [projectDir, setProjectDir] = useState('');
+  const [sourceDir, setSourceDir] = useState('force-app');
+  const [metadata, setMetadata] = useState('');
+  const [testLevel, setTestLevel] = useState<TestLevel>('RunLocalTests');
+  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const production = isProduction(org);
+
+  async function run(kind: 'validate' | 'deploy' | 'retrieve') {
+    if (kind === 'deploy' && !window.confirm(
+      `Deploy to ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?`)) return;
+    if (kind === 'retrieve' && !window.confirm(
+      `Retrieve from ${org.target} into ${projectDir}? Local files may be overwritten.`)) return;
+    setRunning(kind);
+    const data = kind === 'retrieve'
+      ? await act('retrieve', () => api.retrieve(org.target, { projectDir, sourceDir, metadata }),
+          `Retrieved from ${org.target}.`)
+      : await act(kind, () => api.deploy(org.target, {
+          projectDir, sourceDir, metadata, testLevel, dryRun: kind === 'validate',
+        }), kind === 'validate' ? 'Validation finished.' : `Deployed to ${org.target}.`);
+    setRunning(null);
+    if (data) setResult(data);
+  }
+
+  return (
+    <section className="card">
+      {production && (
+        <div className="banner error">
+          {org.target} is a production org — deploy here changes real users' metadata.
+          Validate first.
+        </div>
+      )}
+      <label htmlFor="project-dir">Salesforce project folder</label>
+      <div className="row">
+        <input id="project-dir" placeholder="/path/to/your/sfdx-project" value={projectDir}
+          onChange={(e) => setProjectDir(e.target.value)} />
+        <button onClick={async () => {
+          const folder = await api.chooseFolder();
+          if (folder) setProjectDir(folder);
+        }}>Choose folder…</button>
+      </div>
+      <label htmlFor="source-dir">Source folder (inside the project)</label>
+      <input id="source-dir" value={sourceDir} onChange={(e) => setSourceDir(e.target.value)} />
+      <label htmlFor="metadata">Or specific metadata (optional, overrides source folder)</label>
+      <input id="metadata" placeholder="ApexClass:MyClass,CustomObject:Account"
+        value={metadata} onChange={(e) => setMetadata(e.target.value)} />
+      <label htmlFor="test-level">Test level for deploy</label>
+      <select id="test-level" value={testLevel}
+        onChange={(e) => setTestLevel(e.target.value as TestLevel)}>
+        <option value="NoTestRun">NoTestRun</option>
+        <option value="RunLocalTests">RunLocalTests</option>
+        <option value="RunAllTestsInOrg">RunAllTestsInOrg</option>
+        <option value="RunSpecifiedTests">RunSpecifiedTests</option>
+      </select>
+      <div className="row">
+        <button disabled={running !== null || !projectDir.trim()}
+          onClick={() => void run('validate')}>
+          {running === 'validate' ? 'Validating…' : 'Validate (dry run)'}
+        </button>
+        <button className="primary" disabled={running !== null || !projectDir.trim()}
+          onClick={() => void run('deploy')}>
+          {running === 'deploy' ? 'Deploying…' : `Deploy to ${org.target}`}
+        </button>
+        <button disabled={running !== null || !projectDir.trim()}
+          onClick={() => void run('retrieve')}>
+          {running === 'retrieve' ? 'Retrieving…' : `Retrieve from ${org.target}`}
+        </button>
+      </div>
+      <p className="muted small">
+        Runs <code>sf project deploy start</code> / <code>sf project retrieve start</code> inside
+        your project folder. Exact commands are in the command log.
+      </p>
+      {result && <pre className="output">{JSON.stringify(result, null, 2)}</pre>}
     </section>
   );
 }
