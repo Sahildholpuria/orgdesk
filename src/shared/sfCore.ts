@@ -1,4 +1,4 @@
-import type { LoginRequest, Org, OrgKind } from './types';
+import type { ApexTestResult, DebugLog, DeployRequest, LoginRequest, Org, OrgKind, OrgLimit, RetrieveRequest } from './types';
 
 /**
  * Pure, testable core: command construction, org-list parsing and redaction.
@@ -102,7 +102,101 @@ export const commands = {
   apex: (target: string, file: string) => [
     'apex', 'run', '--target-org', target, '--file', file, '--json',
   ],
+  limits: (target: string) => ['org', 'list', 'limits', '--target-org', target, '--json'],
+  runTests: (target: string, classNames: string, codeCoverage: boolean) => {
+    const args = ['apex', 'run', 'test', '--target-org', target, '--wait', '30'];
+    const names = classNames.split(',').map((n) => n.trim()).filter(Boolean);
+    if (names.length) args.push('--class-names', names.join(','));
+    if (codeCoverage) args.push('--code-coverage');
+    args.push('--json');
+    return args;
+  },
+  listLogs: (target: string) => ['apex', 'list', 'log', '--target-org', target, '--json'],
+  getLog: (target: string, logId: string) => [
+    'apex', 'get', 'log', '--target-org', target, '--log-id', logId, '--json',
+  ],
+  deploy: (target: string, req: DeployRequest) => {
+    const args = ['project', 'deploy', 'start', '--target-org', target, '--wait', '30'];
+    if (req.metadata?.trim()) args.push('--metadata', req.metadata.trim());
+    else args.push('--source-dir', req.sourceDir.trim() || 'force-app');
+    args.push('--test-level', req.testLevel);
+    if (req.dryRun) args.push('--dry-run');
+    args.push('--json');
+    return args;
+  },
+  retrieve: (target: string, req: RetrieveRequest) => {
+    const args = ['project', 'retrieve', 'start', '--target-org', target, '--wait', '30'];
+    if (req.metadata?.trim()) args.push('--metadata', req.metadata.trim());
+    else args.push('--source-dir', req.sourceDir.trim() || 'force-app');
+    args.push('--json');
+    return args;
+  },
+  aliasSet: (alias: string, username: string) => ['alias', 'set', `${alias}=${username}`, '--json'],
+  aliasUnset: (alias: string) => ['alias', 'unset', alias, '--json'],
 } as const;
+
+/** `sf org list limits --json` result is a list of {name, max, remaining}. */
+export function parseLimits(payload: unknown): OrgLimit[] {
+  const result = (payload as RawOrg | undefined)?.result;
+  const rows: OrgLimit[] = [];
+  if (Array.isArray(result)) {
+    for (const item of result as RawOrg[]) {
+      const name = str(item.name);
+      if (name) rows.push({ name, max: Number(item.max ?? 0), remaining: Number(item.remaining ?? 0) });
+    }
+  } else if (result && typeof result === 'object') {
+    for (const [name, value] of Object.entries(result as Record<string, RawOrg>)) {
+      if (value && typeof value === 'object')
+        rows.push({ name, max: Number(value.max ?? 0), remaining: Number(value.remaining ?? 0) });
+    }
+  }
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function parseTestResult(payload: unknown): ApexTestResult {
+  const result = ((payload as RawOrg | undefined)?.result ?? {}) as RawOrg;
+  const summary = (result.summary ?? {}) as Record<string, unknown>;
+  const tests = Array.isArray(result.tests) ? (result.tests as Record<string, unknown>[]) : [];
+  return { summary: redact(summary) as Record<string, unknown>, tests: redact(tests) as Record<string, unknown>[] };
+}
+
+export function parseDebugLogs(payload: unknown): DebugLog[] {
+  const result = (payload as RawOrg | undefined)?.result;
+  if (!Array.isArray(result)) return [];
+  return (result as RawOrg[])
+    .map((item) => ({
+      id: str(item.Id) ?? str(item.id) ?? '',
+      operation: str(item.Operation) ?? str(item.operation),
+      status: str(item.Status) ?? str(item.status),
+      startTime: str(item.StartTime) ?? str(item.startTime),
+      logLength: typeof item.LogLength === 'number' ? item.LogLength : undefined,
+      logUser: str(item.LogUser) ?? str(item.logUser),
+    }))
+    .filter((log) => log.id);
+}
+
+export function parseLogBody(payload: unknown): string {
+  const result = (payload as RawOrg | undefined)?.result;
+  if (typeof result === 'string') return redactText(result);
+  if (Array.isArray(result) && result.length) {
+    const first = result[0] as RawOrg;
+    const body = str(first.log) ?? str(first.Log) ?? str(first.body);
+    if (body) return redactText(body);
+  }
+  if (result && typeof result === 'object') {
+    const body = str((result as RawOrg).log) ?? str((result as RawOrg).Log);
+    if (body) return redactText(body);
+  }
+  return redactText(JSON.stringify(result ?? {}, null, 2));
+}
+
+/** Validate a comma-separated Apex test class list. */
+export function validateClassNames(raw: string): string | null {
+  const names = raw.split(',').map((n) => n.trim()).filter(Boolean);
+  if (names.some((n) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(n)))
+    return 'Test class names: letters, numbers and underscores, separated by commas.';
+  return null;
+}
 
 export function previewCommand(binary: string, args: string[]): string {
   const shown = args.map((a) =>
