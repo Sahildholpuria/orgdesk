@@ -404,3 +404,10 @@ button.primary .slds-spinner, .sidebar .slds-spinner {
   border-top-color: #ffffff;
 }
 @keyframes slds-spin { to { transform: rotate(360deg); } }
+
+/* sidebar footer actions: small, equal width, one line */
+.sidebar-footer .row { flex-wrap: nowrap; }
+.sidebar-footer .row button {
+  flex: 1 1 0; min-width: 0; white-space: nowrap;
+  padding: 5px 8px; min-height: 28px; font-size: 12.5px;
+}

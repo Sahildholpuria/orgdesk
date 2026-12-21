@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8 — 2026-12-21
+
+- Sidebar Refresh / Command log buttons: smaller, equal width, one line
+
 ## 0.2.7 — 2026-12-21
 
 - Update donation UPI ID to `sahildholpuria@ptyes` (app dialog + README)
