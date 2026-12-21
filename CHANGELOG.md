@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — 2026-12-21
+
+- Medium, authentic density: smaller buttons and text (34px buttons, 13.5px
+  labels), tighter sidebar, tabs, cards and tables — closer to a professional
+  desktop tool than a touch UI
+
 ## 0.2.1 — 2026-12-21
 
 - New UI: dark glass sidebar, gradient accents, pill tabs, softer cards and
