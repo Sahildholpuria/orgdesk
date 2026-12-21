@@ -80,6 +80,17 @@ export default function App() {
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { setDetails(null); }, [org?.target]);
+  // Toasts vanish on their own: success after 2s, errors after 6s.
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 2000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(t);
+  }, [error]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
