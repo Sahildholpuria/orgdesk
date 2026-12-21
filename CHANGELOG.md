@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 — 2026-12-21
+
+- Fix Windows Salesforce CLI detection: check `sf.exe` and its usual
+  install folders, and run the npm install (`sf.cmd` shim cannot be
+  spawned directly) via its JS entry — no more false "CLI not found"
+
 ## 0.2.4 — 2026-12-21
 
 - Salesforce Lightning (SLDS) theme throughout: Salesforce Sans font stack,

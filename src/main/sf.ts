@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,27 +15,65 @@ import type {
 import { mockLimits, mockLogBody, mockLogs, mockOrgs, mockQuery, mockTestResult } from './mock';
 
 const MOCK = process.env.ORGDESK_MOCK === '1';
-let binary: string | null = null;
+interface CommandSpec {
+  label: string;
+  bin: string;
+  prefixArgs: string[];
+  env?: Record<string, string>;
+}
+let binary: CommandSpec | null = null;
 let loginChild: ChildProcess | null = null;
 let mockState: Org[] = structuredClone(mockOrgs);
 
-function candidates(): string[] {
+function candidates(): CommandSpec[] {
+  const plain = (bin: string): CommandSpec => ({ label: bin, bin, prefixArgs: [] });
+  if (process.platform === 'win32') {
+    // Windows: `sf` from npm is a sf.cmd shim, which spawn(shell:false)
+    // cannot run — that made OrgDesk report "CLI not found" on machines
+    // where sf works fine in a terminal. Check the real sf.exe locations
+    // first, then run the npm install's JS entry with Electron-as-Node.
+    const list: CommandSpec[] = [plain('sf.exe')];
+    const roots = [
+      process.env.ProgramFiles,
+      process.env['ProgramFiles(x86)'],
+      process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs') : undefined,
+    ].filter(Boolean) as string[];
+    for (const root of roots) {
+      list.push(plain(join(root, 'sf', 'bin', 'sf.exe')));
+      list.push(plain(join(root, 'Salesforce CLI', 'bin', 'sf.exe')));
+    }
+    const appData = process.env.APPDATA;
+    if (appData) {
+      const runJs = join(appData, 'npm', 'node_modules', '@salesforce', 'cli', 'bin', 'run.js');
+      if (existsSync(runJs)) {
+        list.push({
+          label: 'sf (npm)',
+          bin: process.execPath,
+          prefixArgs: [runJs],
+          env: { ELECTRON_RUN_AS_NODE: '1' },
+        });
+      }
+    }
+    list.push(plain('sfdx.exe'));
+    return list;
+  }
   // GUI apps on macOS often miss the shell PATH, so check the usual homes too.
   const extra =
     process.platform === 'darwin'
       ? ['/opt/homebrew/bin/sf', '/usr/local/bin/sf']
-      : process.platform === 'win32'
-        ? []
-        : ['/usr/local/bin/sf'];
-  return ['sf', ...extra, 'sfdx'];
+      : ['/usr/local/bin/sf'];
+  return ['sf', ...extra, 'sfdx'].map(plain);
 }
 
 interface RunOutput { code: number; stdout: string; stderr: string; durationMs: number }
 
-function run(bin: string, args: string[], timeoutMs = 120_000, cwd?: string): Promise<RunOutput> {
+function run(spec: CommandSpec, args: string[], timeoutMs = 120_000, cwd?: string): Promise<RunOutput> {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(bin, args, { shell: false, windowsHide: true, cwd });
+    const child = spawn(spec.bin, [...spec.prefixArgs, ...args], {
+      shell: false, windowsHide: true, cwd,
+      env: spec.env ? { ...process.env, ...spec.env } : process.env,
+    });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => child.kill(), timeoutMs);
@@ -51,7 +90,7 @@ function run(bin: string, args: string[], timeoutMs = 120_000, cwd?: string): Pr
   });
 }
 
-async function findBinary(): Promise<string | null> {
+async function findBinary(): Promise<CommandSpec | null> {
   if (binary) return binary;
   for (const candidate of candidates()) {
     const res = await run(candidate, commands.version(), 15_000);
@@ -111,7 +150,7 @@ async function exec<T>(
     error: ok
       ? undefined
       : redactText(payload.message || out.stderr || out.stdout || 'The command failed.').slice(0, 600),
-    log: logEntry(bin, args, out, ok),
+    log: logEntry(bin.label, args, out, ok),
   };
 }
 
@@ -122,7 +161,7 @@ export async function cliStatus(): Promise<CliStatus> {
   const out = await run(bin, commands.version(), 15_000);
   return {
     found: true,
-    binary: bin,
+    binary: bin.label,
     version: (out.stdout || out.stderr).trim().split('\n')[0],
     mock: false,
     platform: process.platform,
@@ -169,7 +208,10 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
   // and the UI offers Cancel (cancelLogin kills this child).
   const started = Date.now();
   const out = await new Promise<RunOutput>((resolve) => {
-    const child = spawn(bin, args, { shell: false, windowsHide: true });
+    const child = spawn(bin.bin, [...bin.prefixArgs, ...args], {
+      shell: false, windowsHide: true,
+      env: bin.env ? { ...process.env, ...bin.env } : process.env,
+    });
     loginChild = child;
     let stdout = '';
     let stderr = '';
@@ -184,7 +226,7 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
   });
   const payload = parseSfJson(out.stdout);
   const ok = out.code === 0 && (payload.status === undefined || payload.status === 0);
-  const log = logEntry(bin, args, out, ok);
+  const log = logEntry(bin.label, args, out, ok);
   if (!ok) {
     return {
       ok: false,
