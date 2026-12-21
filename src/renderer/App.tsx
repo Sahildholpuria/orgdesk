@@ -25,6 +25,15 @@ const ORG_SECTIONS: { kind: Org['kind']; title: string; match: (o: Org) => boole
   { kind: 'other', title: 'Other orgs', match: (o) => o.kind === 'other' },
 ];
 
+function Spinner({ label }: { label?: string }) {
+  return (
+    <span className="spinner-wrap" role="status" aria-label={label ?? 'Loading'}>
+      <span className="slds-spinner" aria-hidden />
+      {label && <span>{label}</span>}
+    </span>
+  );
+}
+
 export default function App() {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -162,7 +171,7 @@ export default function App() {
         <footer className="sidebar-footer">
           <div className={status?.found ? 'cli ok' : 'cli bad'}>
             {status === null
-              ? 'Checking Salesforce CLI…'
+              ? <Spinner label="Checking Salesforce CLI…" />
               : status.found
                 ? `● ${status.version ?? 'sf'}${status.mock ? ' (demo data)' : ''}`
                 : '● Salesforce CLI not found'}
@@ -178,7 +187,7 @@ export default function App() {
           )}
           <div className="row">
             <button onClick={() => void refresh()} disabled={busy !== null}>
-              {busy === 'refresh' ? 'Refreshing…' : '↻ Refresh'}
+              {busy === 'refresh' ? <Spinner label="Refreshing…" /> : '↻ Refresh'}
             </button>
             <button onClick={() => setShowLogs((v) => !v)}>
               Command log{logs.length ? ` (${logs.length})` : ''}
@@ -283,7 +292,7 @@ export default function App() {
                   const data = await act('display', () => api.displayOrg(org.target));
                   if (data) setDetails(data);
                 }}>
-                  {busy === 'display' ? 'Loading…' : 'Load full org details'}
+                  {busy === 'display' ? <Spinner label="Loading…" /> : 'Load full org details'}
                 </button>
                 {details && <pre className="output">{JSON.stringify(details, null, 2)}</pre>}
                 <p className="muted small">
@@ -439,7 +448,7 @@ function AddOrgDialog({ onClose, onDone, record }: {
         {formError && <div className="banner error">{formError}</div>}
         {waiting && (
           <div className="banner ok">
-            Waiting for you to finish signing in in the browser…
+            <Spinner label="Waiting for you to finish signing in in the browser…" />
           </div>
         )}
 
@@ -450,7 +459,7 @@ function AddOrgDialog({ onClose, onDone, record }: {
             <button onClick={onClose}>Cancel</button>
           )}
           <button className="primary" onClick={() => void submit()} disabled={waiting}>
-            {waiting ? 'Waiting…' : 'Sign in with browser'}
+            {waiting ? <Spinner label="Waiting…" /> : 'Sign in with browser'}
           </button>
         </div>
       </div>
@@ -481,7 +490,7 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
           setRunning(false);
           if (data) setResult(data);
         }}>
-          {running ? 'Running…' : 'Run query'}
+          {running ? <Spinner label="Running…" /> : 'Run query'}
         </button>
         {result && <span className="muted">{result.totalSize} record(s)</span>}
         {result && result.records.length > 0 && (
@@ -531,7 +540,7 @@ function ApexPanel({ org, act }: { org: Org; act: Act }) {
         setRunning(false);
         if (data) setOutput(JSON.stringify(data, null, 2));
       }}>
-        {running ? 'Running…' : 'Run Apex'}
+        {running ? <Spinner label="Running…" /> : 'Run Apex'}
       </button>
       {output && <pre className="output">{output}</pre>}
     </section>
@@ -569,7 +578,7 @@ function LimitsPanel({ org, act }: { org: Org; act: Act }) {
           setRunning(false);
           if (data) setLimits(data);
         }}>
-          {running ? 'Loading…' : limits ? 'Refresh limits' : 'Load org limits'}
+          {running ? <Spinner label="Loading…" /> : limits ? 'Refresh limits' : 'Load org limits'}
         </button>
       </div>
       {limits && (
@@ -688,7 +697,7 @@ function LogsPanel({ org, act }: { org: Org; act: Act }) {
           setRunning(false);
           if (data) { setLogs(data); setBody(null); }
         }}>
-          {running ? 'Loading…' : logs ? 'Refresh logs' : 'Load debug logs'}
+          {running ? <Spinner label="Loading…" /> : logs ? 'Refresh logs' : 'Load debug logs'}
         </button>
       </div>
       {logs && logs.length === 0 && (
@@ -782,15 +791,15 @@ function DeployPanel({ org, act }: { org: Org; act: Act }) {
       <div className="row">
         <button disabled={running !== null || !projectDir.trim()}
           onClick={() => void run('validate')}>
-          {running === 'validate' ? 'Validating…' : 'Validate (dry run)'}
+          {running === 'validate' ? <Spinner label="Validating…" /> : 'Validate (dry run)'}
         </button>
         <button className="primary" disabled={running !== null || !projectDir.trim()}
           onClick={() => void run('deploy')}>
-          {running === 'deploy' ? 'Deploying…' : `Deploy to ${org.target}`}
+          {running === 'deploy' ? <Spinner label="Deploying…" /> : `Deploy to ${org.target}`}
         </button>
         <button disabled={running !== null || !projectDir.trim()}
           onClick={() => void run('retrieve')}>
-          {running === 'retrieve' ? 'Retrieving…' : `Retrieve from ${org.target}`}
+          {running === 'retrieve' ? <Spinner label="Retrieving…" /> : `Retrieve from ${org.target}`}
         </button>
       </div>
       <p className="muted small">
