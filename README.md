@@ -41,6 +41,27 @@ Thank you!
 - **Fixed command allowlist, no shell.** OrgDesk can only run the specific `sf` commands listed in [`src/shared/sfCore.ts`](src/shared/sfCore.ts), always as an argument array — never a shell string — so an alias or query can't turn into an arbitrary command.
 - **Nothing phones home.** No analytics, no telemetry. The only network traffic is the Salesforce CLI talking to Salesforce.
 
+## Install
+
+**macOS — recommended (no Gatekeeper warning):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Sahildholpuria/orgdesk/main/install.sh | bash
+```
+
+This downloads the latest release and installs OrgDesk into
+`/Applications`. OrgDesk isn't code-signed with Apple yet (that costs
+$99/year), so a browser-downloaded `.dmg` triggers macOS's "Apple could
+not verify…" warning; apps fetched with `curl` don't get that quarantine
+flag, so this route opens cleanly. Prefer to read first?
+[install.sh](install.sh) is short.
+
+**Manual download:** grab the `.dmg` (Mac) or `.exe` (Windows) from the
+[latest release](https://github.com/Sahildholpuria/orgdesk/releases/latest).
+On first open, macOS may block it: **System Settings → Privacy &
+Security → Open Anyway**. On Windows, SmartScreen may warn:
+**More info → Run anyway**.
+
 ## Requirements
 
 - macOS 12+ or Windows 10/11
