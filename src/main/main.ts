@@ -7,8 +7,8 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1180,
     height: 780,
-    minWidth: 900,
-    minHeight: 600,
+    minWidth: 380,
+    minHeight: 520,
     title: 'OrgDesk',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),

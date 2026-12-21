@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-21
+
+- New UI: dark glass sidebar, gradient accents, pill tabs, softer cards and
+  shadows, coloured org badges, polished tables, dialogs and code blocks
+- Fully responsive at every window size: compact sidebar on tablets, the
+  sidebar becomes a top bar with swipeable org chips in small windows, and
+  actions/tabs/dialog adapt down to phone width. The window can now shrink
+  to 380px wide (was locked at 900px)
+
 ## 0.2.0 — 2026-12-20
 
 - Orgs are grouped into sections: Production, Sandboxes, Scratch orgs, Dev Hubs
