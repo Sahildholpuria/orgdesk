@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 — 2026-12-21
+
+- Salesforce Lightning (SLDS) theme throughout: Salesforce Sans font stack,
+  brand blue #0176d3, navy #032d42 sidebar, #f3f3f3 page, white cards with
+  #dddbda borders, 4px radii, underline tabs, SLDS buttons/badges/tables
+
 ## 0.2.3 — 2026-12-21
 
 - "♥ Support this project" button in the sidebar, opening a dialog with
