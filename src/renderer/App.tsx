@@ -38,6 +38,7 @@ export default function App() {
   const [logs, setLogs] = useState<CommandLogEntry[]>([]);
   const [showLogs, setShowLogs] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [showDonate, setShowDonate] = useState(false);
   const [details, setDetails] = useState<Record<string, unknown> | null>(null);
 
   const org = orgs.find((o) => o.target === selected) ?? orgs[0] ?? null;
@@ -153,6 +154,10 @@ export default function App() {
             </p>
           )}
         </nav>
+
+        <button className="donate" onClick={() => setShowDonate(true)}>
+          <span aria-hidden>♥</span> Support this project
+        </button>
 
         <footer className="sidebar-footer">
           <div className={status?.found ? 'cli ok' : 'cli bad'}>
@@ -324,6 +329,8 @@ export default function App() {
           </section>
         )}
       </main>
+
+      {showDonate && <DonateDialog onClose={() => setShowDonate(false)} />}
 
       {showAdd && (
         <AddOrgDialog
@@ -792,5 +799,45 @@ function DeployPanel({ org, act }: { org: Org; act: Act }) {
       </p>
       {result && <pre className="output">{JSON.stringify(result, null, 2)}</pre>}
     </section>
+  );
+}
+
+
+const PAYPAL_URL = 'https://paypal.me/sahildholpuria1';
+const UPI_ID = '9166276171@slc';
+
+function DonateDialog({ onClose }: { onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Support OrgDesk">
+      <div className="dialog donate-dialog">
+        <div className="donate-heart" aria-hidden>♥</div>
+        <h2>Support OrgDesk</h2>
+        <p className="muted">
+          OrgDesk is a free, open-source community project for the Salesforce
+          community, built and maintained in spare time. If it saved you from
+          the terminal, a small donation keeps it going — any amount helps,
+          and thank you either way for using it.
+        </p>
+        <button className="primary wide" onClick={() => void api.openExternal(PAYPAL_URL)}>
+          Donate with PayPal
+        </button>
+        <p className="muted small donate-or">or, in India, pay with any UPI app:</p>
+        <div className="upi-row">
+          <code>{UPI_ID}</code>
+          <button onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(UPI_ID);
+              setCopied(true);
+            } catch { setCopied(false); }
+          }}>
+            {copied ? 'Copied ✓' : 'Copy UPI ID'}
+          </button>
+        </div>
+        <div className="row end">
+          <button onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
   );
 }

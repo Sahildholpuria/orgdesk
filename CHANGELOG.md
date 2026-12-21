@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 — 2026-12-21
+
+- "♥ Support this project" button in the sidebar, opening a dialog with
+  PayPal and UPI donation options; donation links also in the README and
+  GitHub's Sponsor button (FUNDING.yml)
+
 ## 0.2.2 — 2026-12-21
 
 - Medium, authentic density: smaller buttons and text (34px buttons, 13.5px

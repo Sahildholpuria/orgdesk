@@ -370,3 +370,32 @@ tbody tr:last-child td { border-bottom: none; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+
+/* donate */
+button.donate {
+  width: 100%; border: none; color: #fff; font-weight: 650;
+  background: linear-gradient(135deg, #e11d48, #f59e0b);
+  box-shadow: 0 8px 20px rgba(225, 29, 72, 0.35);
+}
+button.donate:hover:not(:disabled) {
+  border-color: transparent; box-shadow: 0 12px 26px rgba(225, 29, 72, 0.45);
+}
+.donate-dialog { text-align: center; }
+.donate-heart {
+  width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 16px;
+  display: grid; place-items: center; font-size: 26px; color: #fff;
+  background: linear-gradient(135deg, #e11d48, #f59e0b);
+  box-shadow: 0 12px 26px rgba(225, 29, 72, 0.4);
+}
+.donate-dialog p { line-height: 1.65; }
+.donate-or { margin: 16px 0 8px; }
+.upi-row {
+  display: flex; gap: 8px; align-items: center; justify-content: center;
+  flex-wrap: wrap; background: rgba(100, 130, 180, 0.08);
+  border: 1px dashed var(--border); border-radius: 12px; padding: 10px 12px;
+}
+.upi-row code { font-size: 15px; font-weight: 650; }
+@media (max-width: 820px) {
+  button.donate { order: 4; }
+}

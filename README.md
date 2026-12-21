@@ -24,6 +24,16 @@ OrgDesk is a thin, honest layer over Salesforce's official CLI (`sf`, formerly S
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
 - **Demo mode** — try the whole UI with sample orgs, no Salesforce CLI needed (see below).
 
+## Support this project ♥
+
+OrgDesk is free and open source, built for the Salesforce community. If it
+helps you, a small donation keeps it maintained:
+
+- **PayPal:** [paypal.me/sahildholpuria1](https://paypal.me/sahildholpuria1)
+- **UPI (India):** `9166276171@slc`
+
+Thank you!
+
 ## Security model
 
 - **OrgDesk never sees or stores your password.** Sign-in happens on Salesforce's login page via `sf org login web`; the Salesforce CLI keeps your sign-ins, encrypted, exactly as it does in Terminal.

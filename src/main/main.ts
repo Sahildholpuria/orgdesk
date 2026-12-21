@@ -29,6 +29,7 @@ function createWindow() {
 const ALLOWED_EXTERNAL = [
   'https://developer.salesforce.com/',
   'https://github.com/Sahildholpuria/orgdesk',
+  'https://paypal.me/sahildholpuria1',
 ];
 
 app.whenReady().then(() => {
