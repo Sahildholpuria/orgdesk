@@ -2,14 +2,39 @@
 
 **A friendly desktop GUI for the Salesforce CLI — manage production, sandbox and scratch orgs on macOS and Windows, without the terminal.**
 
+[![CI](https://github.com/Sahildholpuria/orgdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Sahildholpuria/orgdesk/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Sahildholpuria/orgdesk)](https://github.com/Sahildholpuria/orgdesk/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 OrgDesk is a thin, honest layer over Salesforce's official CLI (`sf`, formerly SFDX). Every button runs a real `sf` command on your computer, and the built-in **Command log** shows you exactly what ran. Anything you do in OrgDesk, you could also do in Terminal — OrgDesk just means you don't have to.
+
+The UI follows Salesforce's own **Lightning Design System (SLDS)** — Salesforce Sans, brand blue, navy navigation, underline tabs and the SLDS loading spinner — so it feels like a Salesforce product. It's fully responsive, from a full desktop window down to a narrow 380px window.
 
 > OrgDesk is a community project. It is not made by, endorsed by, or affiliated with Salesforce. Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.
 
-## What it does (v0.2)
+## Install
+
+**macOS — recommended (no Gatekeeper warning):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Sahildholpuria/orgdesk/main/install.sh | bash
+```
+
+This downloads the latest release and installs OrgDesk into `/Applications`. OrgDesk isn't code-signed with Apple yet (that costs $99/year), so a browser-downloaded `.dmg` triggers macOS's "Apple could not verify…" warning; apps fetched with `curl` don't get that quarantine flag, so this route opens cleanly. Prefer to read first? [install.sh](install.sh) is short. Re-run the same command any time to update.
+
+**Windows:** download `OrgDesk Setup x.y.z.exe` from the [latest release](https://github.com/Sahildholpuria/orgdesk/releases/latest) and run it. SmartScreen may warn because the installer isn't code-signed yet: **More info → Run anyway**.
+
+**Manual Mac download:** grab the `.dmg` from the [latest release](https://github.com/Sahildholpuria/orgdesk/releases/latest). On first open, macOS may block it: **System Settings → Privacy & Security → Open Anyway**.
+
+## Requirements
+
+- macOS 12+ or Windows 10/11
+- [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli) (`sf`) installed — OrgDesk detects it (including the Windows `sf.cmd` npm/installer layouts) and tells you if it's missing
+
+## What it does
 
 - **Add an org with buttons** — choose Sandbox, Production/Dev, or My Domain, give it an alias (e.g. `UAT`), and sign in on Salesforce's own login page in your browser. No terminal, no commands to remember.
-- **Orgs grouped into sections** — Production, Sandboxes, Scratch orgs and Dev Hubs, each with its own count — plus search, kind badges, default/Dev Hub markers and scratch expiry.
+- **Orgs grouped into sections** — Production, Sandboxes, Scratch orgs, Dev Hubs and Other, each with its own count — plus search, kind badges, default/Dev Hub markers and scratch expiry.
 - **Open an org** in your browser in one click.
 - **Set the default org / default Dev Hub.**
 - **Log out** of an org (with confirmation).
@@ -22,12 +47,12 @@ OrgDesk is a thin, honest layer over Salesforce's official CLI (`sf`, formerly S
 - **Debug logs** — list an org's logs and read them in the app.
 - **Deploy / Retrieve** — pick your Salesforce project folder, validate (dry run), deploy with a test level, or retrieve metadata. Production deploys ask first.
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
+- **Toast messages** that dismiss themselves, and the Salesforce SLDS spinner wherever something is loading.
 - **Demo mode** — try the whole UI with sample orgs, no Salesforce CLI needed (see below).
 
 ## Support this project ♥
 
-OrgDesk is free and open source, built for the Salesforce community. If it
-helps you, a small donation keeps it maintained:
+OrgDesk is free and open source, built for the Salesforce community. If it helps you, a small donation keeps it maintained — there's also a **♥ Support this project** button inside the app:
 
 - **PayPal:** [paypal.me/sahildholpuria1](https://paypal.me/sahildholpuria1)
 - **UPI (India):** `sahildholpuria@ptyes`
@@ -41,31 +66,40 @@ Thank you!
 - **Fixed command allowlist, no shell.** OrgDesk can only run the specific `sf` commands listed in [`src/shared/sfCore.ts`](src/shared/sfCore.ts), always as an argument array — never a shell string — so an alias or query can't turn into an arbitrary command.
 - **Nothing phones home.** No analytics, no telemetry. The only network traffic is the Salesforce CLI talking to Salesforce.
 
-## Install
+## FAQ
 
-**macOS — recommended (no Gatekeeper warning):**
+**What is a Dev Hub?**
+A Dev Hub is an org (usually production, or a free Developer Edition org) with Dev Hub enabled in Setup — it's what lets you create scratch orgs. In OrgDesk, the **Dev Hubs** section lists those orgs, and **Set as Dev Hub** tells the CLI to use that org by default for scratch-org creation. If you only work with sandboxes and production, you can ignore it completely.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Sahildholpuria/orgdesk/main/install.sh | bash
-```
+**OrgDesk says "Salesforce CLI not found" but `sf` works in my terminal.**
+Update to the latest OrgDesk — older Windows builds couldn't run the `sf.cmd` shim that both the npm and installer versions of the CLI use. If it still happens, check `sf --version` works in a fresh terminal, then press **Refresh** in OrgDesk.
 
-This downloads the latest release and installs OrgDesk into
-`/Applications`. OrgDesk isn't code-signed with Apple yet (that costs
-$99/year), so a browser-downloaded `.dmg` triggers macOS's "Apple could
-not verify…" warning; apps fetched with `curl` don't get that quarantine
-flag, so this route opens cleanly. Prefer to read first?
-[install.sh](install.sh) is short.
+**Why does macOS warn that it "could not verify" OrgDesk?**
+The installers aren't code-signed/notarized yet (Apple charges $99/year for that). Use the one-line installer above to avoid the warning, or right-click → **Open** / **System Settings → Privacy & Security → Open Anyway** once.
 
-**Manual download:** grab the `.dmg` (Mac) or `.exe` (Windows) from the
-[latest release](https://github.com/Sahildholpuria/orgdesk/releases/latest).
-On first open, macOS may block it: **System Settings → Privacy &
-Security → Open Anyway**. On Windows, SmartScreen may warn:
-**More info → Run anyway**.
+**Where are my orgs stored?**
+Nowhere in OrgDesk. It reads them from the Salesforce CLI (`sf org list`) every time, so orgs you add in Terminal appear in OrgDesk and vice versa.
 
-## Requirements
+## How it maps to the CLI
 
-- macOS 12+ or Windows 10/11
-- [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli) (`sf`) installed — OrgDesk detects it and tells you if it's missing
+| In OrgDesk | Command it runs |
+| --- | --- |
+| Add sandbox `UAT` | `sf org login web --instance-url https://test.salesforce.com --alias UAT --set-default --json` |
+| Add production `Prod` | `sf org login web --instance-url https://login.salesforce.com --alias Prod --json` |
+| Org list | `sf org list --json` |
+| Open org | `sf org open --target-org UAT --json` |
+| Org details | `sf org display --target-org UAT --json` |
+| Org limits | `sf org list limits --target-org UAT --json` |
+| Set default | `sf config set --global target-org=UAT --json` |
+| Set Dev Hub | `sf config set --global target-dev-hub=Prod --json` |
+| Rename alias | `sf alias set NewName=username --json` |
+| Log out | `sf org logout --target-org UAT --no-prompt --json` |
+| SOQL | `sf data query --target-org UAT --query "…" --json` |
+| Anonymous Apex | `sf apex run --target-org UAT --file <temp-file> --json` |
+| Apex tests | `sf apex run test --target-org UAT --wait 30 --json` |
+| Debug logs | `sf apex list log --target-org UAT --json` |
+| Deploy | `sf project deploy start --target-org UAT --source-dir force-app --json` |
+| Retrieve | `sf project retrieve start --target-org UAT --source-dir force-app --json` |
 
 ## Run from source
 
@@ -83,24 +117,10 @@ ORGDESK_MOCK=1 npm start   # desktop app with demo data
 
 ```bash
 npm run dist:mac   # .dmg + .zip (Apple silicon & Intel) — run on macOS
-npm run dist:win   # NSIS installer (x64 & ARM64) — run on Windows
+npm run dist:win   # NSIS installer — run on Windows
 ```
 
-Or use the **Release** GitHub Actions workflow: push a tag like `v0.1.0` and it builds macOS and Windows installers and attaches them to a GitHub Release. Installers are not code-signed yet, so macOS Gatekeeper / Windows SmartScreen may warn on first open.
-
-## How it maps to the CLI
-
-| In OrgDesk | Command it runs |
-| --- | --- |
-| Add sandbox `UAT` | `sf org login web --instance-url https://test.salesforce.com --alias UAT --set-default --json` |
-| Add production `Prod` | `sf org login web --instance-url https://login.salesforce.com --alias Prod --json` |
-| Org list | `sf org list --json` |
-| Open org | `sf org open --target-org UAT --json` |
-| Org details | `sf org display --target-org UAT --json` |
-| Set default | `sf config set --global target-org=UAT --json` |
-| Log out | `sf org logout --target-org UAT --no-prompt --json` |
-| SOQL | `sf data query --target-org UAT --query "…" --json` |
-| Anonymous Apex | `sf apex run --target-org UAT --file <temp-file> --json` |
+Releases are built by the **Release** GitHub Actions workflow: publishing a GitHub Release with a tag like `v0.2.9` builds macOS and Windows installers and attaches them to the release. Installers are not code-signed yet, so macOS Gatekeeper / Windows SmartScreen may warn on first open.
 
 ## Tech
 
@@ -114,7 +134,7 @@ npm run build
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) — next up: deploy/retrieve, Apex tests, debug logs, data import/export, and signed installers.
+See [docs/ROADMAP.md](docs/ROADMAP.md) — next up: scratch-org/sandbox creation, data import/export, and signed installers.
 
 ## Contributing
 
