@@ -99,7 +99,7 @@ describe('parseSfJson', () => {
 });
 
 import {
-  parseDebugLogs, parseLimits, parseLogBody, parseTestResult, validateClassNames,
+  parseDebugLogs, parseLimits, parseLogBody, parseTestResult, validateClassNames, resolveWindowsSf,
 } from '../src/shared/sfCore';
 
 describe('v0.2 commands', () => {
@@ -154,6 +154,25 @@ describe('v0.2 commands', () => {
     expect(logs).toHaveLength(1);
     expect(logs[0].operation).toBe('ExecuteAnonymous');
     expect(parseLogBody({ result: [{ log: 'hello' }] })).toBe('hello');
+  });
+
+  it('resolves Windows sf.cmd shims to the CLI entry point', () => {
+    const joinPath = (...parts: string[]) => parts.join('\\');
+    const files = new Set([
+      'C:\\Users\\x\\AppData\\Roaming\\npm\\sf.cmd',
+      'C:\\Users\\x\\AppData\\Roaming\\npm\\node_modules\\@salesforce\\cli\\bin\\run.js',
+      'C:\\Program Files\\sf\\bin\\sf.cmd',
+      'C:\\Program Files\\sf\\bin\\..\\client\\bin\\run.js',
+      'C:\\Program Files\\sf\\bin\\..\\client\\bin\\node.exe',
+    ]);
+    const found = resolveWindowsSf(
+      'C:\\Users\\x\\AppData\\Roaming\\npm;C:\\Program Files\\sf\\bin;C:\\Windows',
+      (p) => files.has(p), joinPath);
+    expect(found).toHaveLength(2);
+    expect(found[0].label).toBe('sf (npm)');
+    expect(found[0].bin).toBe('ELECTRON_NODE');
+    expect(found[1].label).toBe('sf (installer)');
+    expect(found[1].bin).toContain('node.exe');
   });
 
   it('validates test class names', () => {

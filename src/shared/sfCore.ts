@@ -293,3 +293,57 @@ export function parseSfJson(stdout: string): { status?: number; result?: unknown
 export function isProduction(org: Org): boolean {
   return org.kind === 'production' || org.kind === 'devhub';
 }
+
+export interface WindowsSfCandidate {
+  label: string;
+  /** Executable to spawn; 'ELECTRON_NODE' means Electron-as-Node. */
+  bin: string;
+  prefixArgs: string[];
+}
+
+/**
+ * On Windows `sf` is almost always a sf.cmd shim (npm global install or
+ * the official installer), which cannot be spawned without a shell.
+ * Map each sf.cmd found on PATH to the CLI's JS entry point instead:
+ *  - npm:       <dir>\node_modules\@salesforce\cli\bin\run.js
+ *  - installer: <dir>\..\client\bin\run.js (bundled node.exe beside it)
+ */
+export function resolveWindowsSf(
+  pathEnv: string,
+  exists: (p: string) => boolean,
+  joinPath: (...parts: string[]) => string,
+): WindowsSfCandidate[] {
+  const out: WindowsSfCandidate[] = [];
+  const seen = new Set<string>();
+  const push = (c: WindowsSfCandidate) => {
+    const key = `${c.bin}|${c.prefixArgs.join('|')}`;
+    if (!seen.has(key)) { seen.add(key); out.push(c); }
+  };
+  for (const rawDir of pathEnv.split(';')) {
+    const dir = rawDir.trim().replace(/^"|"$/g, '');
+    if (!dir) continue;
+    if (exists(joinPath(dir, 'sf.exe'))) {
+      push({ label: joinPath(dir, 'sf.exe'), bin: joinPath(dir, 'sf.exe'), prefixArgs: [] });
+    }
+    if (!exists(joinPath(dir, 'sf.cmd'))) continue;
+    const npmRun = joinPath(dir, 'node_modules', '@salesforce', 'cli', 'bin', 'run.js');
+    if (exists(npmRun)) {
+      const nodeExe = joinPath(dir, 'node.exe');
+      push({
+        label: 'sf (npm)',
+        bin: exists(nodeExe) ? nodeExe : 'ELECTRON_NODE',
+        prefixArgs: [npmRun],
+      });
+    }
+    const installerRun = joinPath(dir, '..', 'client', 'bin', 'run.js');
+    if (exists(installerRun)) {
+      const bundledNode = joinPath(dir, '..', 'client', 'bin', 'node.exe');
+      push({
+        label: 'sf (installer)',
+        bin: exists(bundledNode) ? bundledNode : 'ELECTRON_NODE',
+        prefixArgs: [installerRun],
+      });
+    }
+  }
+  return out;
+}

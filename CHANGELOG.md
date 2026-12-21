@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6 — 2026-12-21
+
+- Proper Windows CLI detection: scan PATH for `sf.cmd` (both the npm
+  global install and the official installer at
+  `C:\Program Files\sf\bin\sf.cmd`) and run the CLI's JS entry point
+  with its bundled Node — v0.2.5 only checked for `sf.exe`
+
 ## 0.2.5 — 2026-12-21
 
 - Fix Windows Salesforce CLI detection: check `sf.exe` and its usual

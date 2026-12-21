@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import {
   commands, parseDebugLogs, parseLimits, parseLogBody, parseOrgList, parseSfJson,
   parseTestResult, previewCommand, redact, redactText,
-  validateAlias, validateClassNames, validateInstanceUrl,
+  validateAlias, validateClassNames, validateInstanceUrl, resolveWindowsSf,
 } from '../shared/sfCore';
 import type {
   ActionResult, ApexTestResult, CliStatus, CommandLogEntry, DebugLog, DeployRequest,
@@ -28,34 +28,26 @@ let mockState: Org[] = structuredClone(mockOrgs);
 function candidates(): CommandSpec[] {
   const plain = (bin: string): CommandSpec => ({ label: bin, bin, prefixArgs: [] });
   if (process.platform === 'win32') {
-    // Windows: `sf` from npm is a sf.cmd shim, which spawn(shell:false)
-    // cannot run — that made OrgDesk report "CLI not found" on machines
-    // where sf works fine in a terminal. Check the real sf.exe locations
-    // first, then run the npm install's JS entry with Electron-as-Node.
-    const list: CommandSpec[] = [plain('sf.exe')];
-    const roots = [
-      process.env.ProgramFiles,
-      process.env['ProgramFiles(x86)'],
-      process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs') : undefined,
-    ].filter(Boolean) as string[];
-    for (const root of roots) {
-      list.push(plain(join(root, 'sf', 'bin', 'sf.exe')));
-      list.push(plain(join(root, 'Salesforce CLI', 'bin', 'sf.exe')));
-    }
-    const appData = process.env.APPDATA;
-    if (appData) {
-      const runJs = join(appData, 'npm', 'node_modules', '@salesforce', 'cli', 'bin', 'run.js');
-      if (existsSync(runJs)) {
-        list.push({
-          label: 'sf (npm)',
-          bin: process.execPath,
-          prefixArgs: [runJs],
-          env: { ELECTRON_RUN_AS_NODE: '1' },
-        });
-      }
-    }
-    list.push(plain('sfdx.exe'));
-    return list;
+    // Windows: `sf` is a sf.cmd shim (npm global or the official
+    // installer at C:\Program Files\sf\bin\sf.cmd), which
+    // spawn(shell:false) cannot run — that made OrgDesk report
+    // "CLI not found" where sf works fine in a terminal. Scan PATH
+    // (plus the usual install folders) and map each shim to the
+    // CLI's JS entry point, run with its bundled Node or Electron's.
+    const knownDirs = [
+      process.env.ProgramFiles ? join(process.env.ProgramFiles, 'sf', 'bin') : '',
+      process.env['ProgramFiles(x86)'] ? join(process.env['ProgramFiles(x86)'], 'sf', 'bin') : '',
+      process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'sf', 'bin') : '',
+      process.env.APPDATA ? join(process.env.APPDATA, 'npm') : '',
+    ].filter(Boolean);
+    const pathEnv = [...knownDirs, process.env.PATH ?? ''].join(';');
+    const resolved = resolveWindowsSf(pathEnv, existsSync, join).map((c) => ({
+      label: c.label,
+      bin: c.bin === 'ELECTRON_NODE' ? process.execPath : c.bin,
+      prefixArgs: c.prefixArgs,
+      env: c.bin === 'ELECTRON_NODE' ? { ELECTRON_RUN_AS_NODE: '1' } : undefined,
+    }));
+    return [...resolved, plain('sf.exe'), plain('sfdx.exe')];
   }
   // GUI apps on macOS often miss the shell PATH, so check the usual homes too.
   const extra =
