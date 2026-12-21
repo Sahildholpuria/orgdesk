@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7 — 2026-12-21
+
+- Update donation UPI ID to `sahildholpuria@ptyes` (app dialog + README)
+
 ## 0.2.6 — 2026-12-21
 
 - Proper Windows CLI detection: scan PATH for `sf.cmd` (both the npm

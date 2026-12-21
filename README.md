@@ -30,7 +30,7 @@ OrgDesk is free and open source, built for the Salesforce community. If it
 helps you, a small donation keeps it maintained:
 
 - **PayPal:** [paypal.me/sahildholpuria1](https://paypal.me/sahildholpuria1)
-- **UPI (India):** `9166276171@slc`
+- **UPI (India):** `sahildholpuria@ptyes`
 
 Thank you!
 

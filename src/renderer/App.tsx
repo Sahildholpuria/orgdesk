@@ -813,7 +813,7 @@ function DeployPanel({ org, act }: { org: Org; act: Act }) {
 
 
 const PAYPAL_URL = 'https://paypal.me/sahildholpuria1';
-const UPI_ID = '9166276171@slc';
+const UPI_ID = 'sahildholpuria@ptyes';
 
 function DonateDialog({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState(false);
