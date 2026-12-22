@@ -135,11 +135,25 @@ export default function App() {
             <strong>OrgDesk</strong>
             <span>Salesforce CLI, with buttons</span>
           </div>
+          <button
+            className="theme-icon"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          >
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
         </div>
 
-        <button className="primary wide" onClick={() => setShowAdd(true)}>
-          + Add org
-        </button>
+        <div className="sidebar-actions">
+          <button className="primary" onClick={() => setShowAdd(true)}>
+            + Add org
+          </button>
+          <button className="donate" onClick={() => setShowDonate(true)}
+            title="Support this project">
+            <span aria-hidden>♥</span> Support
+          </button>
+        </div>
         <input
           className="search" placeholder="Search orgs…" value={search}
           onChange={(e) => setSearch(e.target.value)} aria-label="Search orgs"
@@ -184,20 +198,7 @@ export default function App() {
           )}
         </nav>
 
-        <button className="donate" onClick={() => setShowDonate(true)}>
-          <span aria-hidden>♥</span> Support this project
-        </button>
 
-        <div className="theme-toggle" role="group" aria-label="Theme">
-          <button className={theme === 'light' ? 'active' : ''}
-            onClick={() => setTheme('light')} aria-pressed={theme === 'light'}>
-            ☀ Light
-          </button>
-          <button className={theme === 'dark' ? 'active' : ''}
-            onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}>
-            ☾ Dark
-          </button>
-        </div>
 
         <footer className="sidebar-footer">
           <div className={status?.found ? 'cli ok' : 'cli bad'}>

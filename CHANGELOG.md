@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-22
+
+- Moved Support and theme controls to the top of the sidebar: compact
+  ♥ Support beside Add org, sun/moon theme icon in the brand row
+
 ## 0.3.0 — 2026-12-22
 
 - Light / Dark mode toggle in the sidebar; choice is remembered, and
