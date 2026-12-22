@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — 2026-12-22
+
+- Light / Dark mode toggle in the sidebar; choice is remembered, and
+  the first launch follows your system setting
+
 ## 0.2.9 — 2026-12-21
 
 - Toast messages auto-dismiss: success after 2 seconds, errors after 6

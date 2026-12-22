@@ -48,6 +48,15 @@ export default function App() {
   const [showLogs, setShowLogs] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showDonate, setShowDonate] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('orgdesk-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('orgdesk-theme', theme);
+  }, [theme]);
   const [details, setDetails] = useState<Record<string, unknown> | null>(null);
 
   const org = orgs.find((o) => o.target === selected) ?? orgs[0] ?? null;
@@ -178,6 +187,17 @@ export default function App() {
         <button className="donate" onClick={() => setShowDonate(true)}>
           <span aria-hidden>♥</span> Support this project
         </button>
+
+        <div className="theme-toggle" role="group" aria-label="Theme">
+          <button className={theme === 'light' ? 'active' : ''}
+            onClick={() => setTheme('light')} aria-pressed={theme === 'light'}>
+            ☀ Light
+          </button>
+          <button className={theme === 'dark' ? 'active' : ''}
+            onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}>
+            ☾ Dark
+          </button>
+        </div>
 
         <footer className="sidebar-footer">
           <div className={status?.found ? 'cli ok' : 'cli bad'}>

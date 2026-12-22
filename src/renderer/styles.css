@@ -25,8 +25,7 @@
   font-family: "Salesforce Sans", Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme='dark'] {
     color-scheme: dark;
     --bg: #0b1f2e;
     --panel: #12293d;
@@ -37,8 +36,7 @@
     --border-strong: #3d607e;
     --accent-light: #0b3a5c;
     --shadow: 0 2px 2px 0 rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 2px 3px 0 rgba(0, 0, 0, 0.5);
-  }
+  --shadow-lg: 0 2px 3px 0 rgba(0, 0, 0, 0.5);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -59,9 +57,7 @@ button {
   transition: background 0.1s ease, border-color 0.1s ease;
 }
 button:hover:not(:disabled) { background: #f3f3f3; }
-@media (prefers-color-scheme: dark) {
-  button:hover:not(:disabled) { background: #1a354e; }
-}
+:root[data-theme='dark'] button:hover:not(:disabled) { background: #1a354e; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: none; border-color: var(--accent);
   box-shadow: 0 0 3px var(--accent);
@@ -201,11 +197,9 @@ h2 { margin-top: 0; font-weight: 700; }
 .badge.sandbox { background: #fff3e0; border-color: var(--warn); color: #8a4b00; }
 .badge.production, .badge.devhub { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); }
 .badge.scratch { background: #f1eaff; border-color: #a07fe0; color: #5a2ea6; }
-@media (prefers-color-scheme: dark) {
-  .badge { background: #1a354e; color: #f3f3f3; }
-  .badge.production, .badge.devhub { color: #7dd3fc; }
-  .badge.sandbox { color: #ffb25e; } .badge.scratch { color: #c7a3ff; }
-}
+:root[data-theme='dark'] .badge { background: #1a354e; color: #f3f3f3; }
+:root[data-theme='dark'] .badge.production, :root[data-theme='dark'] .badge.devhub { color: #7dd3fc; }
+:root[data-theme='dark'] .badge.sandbox { color: #ffb25e; } :root[data-theme='dark'] .badge.scratch { color: #c7a3ff; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; }
 
 /* SLDS tabs: underline style on a white bar */
@@ -253,9 +247,9 @@ thead th {
   color: var(--muted); font-size: 12px; font-weight: 700;
   background: #f3f3f3; position: sticky; top: 0;
 }
-@media (prefers-color-scheme: dark) { thead th { background: #0f2436; } }
+:root[data-theme='dark'] thead th { background: #0f2436; }
 tbody tr:hover { background: #f3f3f3; }
-@media (prefers-color-scheme: dark) { tbody tr:hover { background: #1a354e; } }
+:root[data-theme='dark'] tbody tr:hover { background: #1a354e; }
 tbody tr:last-child td { border-bottom: none; }
 .log details { border-top: 1px solid var(--border); padding: 9px 0; }
 .log summary { cursor: pointer; overflow-wrap: anywhere; }
@@ -385,7 +379,7 @@ button.donate:hover:not(:disabled) { filter: brightness(1.07); }
   flex-wrap: wrap; background: #f3f3f3;
   border: 1px dashed var(--border-strong); border-radius: 4px; padding: 10px 12px;
 }
-@media (prefers-color-scheme: dark) { .upi-row { background: #0f2436; } }
+:root[data-theme='dark'] .upi-row { background: #0f2436; }
 .upi-row code { font-size: 15px; font-weight: 700; }
 @media (max-width: 820px) {
   button.donate { order: 4; }
@@ -418,3 +412,21 @@ button.primary .slds-spinner, .sidebar .slds-spinner {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: none; }
 }
+
+
+/* theme toggle in sidebar footer */
+.theme-toggle { display: flex; gap: 8px; }
+.theme-toggle button {
+  flex: 1 1 0; min-width: 0; white-space: nowrap;
+  padding: 5px 8px; min-height: 28px; font-size: 12.5px;
+  background: transparent; color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.theme-toggle button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+.theme-toggle button.active {
+  background: var(--accent); border-color: var(--accent); font-weight: 700;
+}
+:root[data-theme='dark'] button:not(.primary):not(.donate):not(.org-item) { color: #7dd3fc; }
+:root[data-theme='dark'] button.danger { color: #fe8a8a; }
+:root[data-theme='dark'] .tabs button { color: var(--text); }
+:root[data-theme='dark'] .tabs button.active { color: #7dd3fc; }
