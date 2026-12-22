@@ -226,12 +226,34 @@ function bool(v: unknown): boolean {
 
 function kindOf(raw: RawOrg, bucket: string): OrgKind {
   if (bucket === 'scratchOrgs') return 'scratch';
-  if (bucket === 'sandboxes' || bool(raw.isSandbox)) return 'sandbox';
+  // Explicit flag from the CLI wins.
+  if (bool(raw.isSandbox)) return 'sandbox';
+  const login = (str(raw.loginUrl) ?? '').toLowerCase();
+  const instance = (str(raw.instanceUrl) ?? '').toLowerCase();
+  // Sandbox signals: test.salesforce.com or a *.sandbox.* My Domain.
+  if (
+    login.includes('test.salesforce.com') ||
+    login.includes('.sandbox.') || instance.includes('.sandbox.')
+  ) return 'sandbox';
+  // login.salesforce.com is the production login URL (Salesforce
+  // standard) — such an org is production even if the CLI bucketed it
+  // under sandboxes (e.g. it was first authorised some other way).
+  if (login.includes('login.salesforce.com'))
+    return bool(raw.isDevHub) || bucket === 'devHubs' ? 'devhub' : 'production';
+  if (bucket === 'sandboxes') return 'sandbox';
   if (bucket === 'devHubs' || bool(raw.isDevHub)) return 'devhub';
-  const login = str(raw.loginUrl) ?? '';
-  if (login.includes('test.salesforce.com') || login.includes('--')) return 'sandbox';
   if (bucket === 'nonScratchOrgs') return 'production';
   return 'other';
+}
+
+/** Show the standard login URL for the org kind, not a stale stored one. */
+function displayLoginUrl(raw: RawOrg, kind: OrgKind): string | undefined {
+  const login = str(raw.loginUrl);
+  if (kind === 'sandbox' && login?.includes('login.salesforce.com'))
+    return 'https://test.salesforce.com';
+  if ((kind === 'production' || kind === 'devhub') && login?.includes('test.salesforce.com'))
+    return 'https://login.salesforce.com';
+  return login;
 }
 
 /**
@@ -263,14 +285,14 @@ export function parseOrgList(payload: unknown): Org[] {
         username,
         orgId: str(item.orgId),
         instanceUrl: str(item.instanceUrl),
-        loginUrl: str(item.loginUrl),
+        loginUrl: displayLoginUrl(item, kindOf(item, bucket)),
         kind: existing && existing.kind !== 'other' ? existing.kind : kindOf(item, bucket),
         connectedStatus: str(item.connectedStatus) ?? str(item.status),
         isDefault: bool(item.isDefaultUsername) || existing?.isDefault || false,
         isDefaultDevHub:
           bool(item.isDefaultDevHubUsername) || existing?.isDefaultDevHub || false,
         isDevHub: bool(item.isDevHub) || bucket === 'devHubs' || existing?.isDevHub || false,
-        isSandbox: bool(item.isSandbox) || bucket === 'sandboxes' || existing?.isSandbox || false,
+        isSandbox: kindOf(item, bucket) === 'sandbox' || existing?.isSandbox || false,
         expirationDate: str(item.expirationDate),
         edition: str(item.orgEdition) ?? str(item.edition),
       };

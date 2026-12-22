@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 — 2026-12-22
+
+- Fix: orgs whose login URL is login.salesforce.com (the production
+  login URL) could appear under Sandboxes. Classification now follows
+  the Salesforce standard — login.salesforce.com means production,
+  test.salesforce.com / *.sandbox.* domains mean sandbox — and the
+  Overview shows the standard login URL for the org kind
+
 ## 0.3.2 — 2026-12-22
 
 - Fix: authorising an org as a different user could silently pick the

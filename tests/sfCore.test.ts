@@ -194,3 +194,26 @@ describe('fresh login (different user)', () => {
       .toBe('https://acme.my.salesforce.com/secur/logout.jsp');
   });
 });
+
+describe('org kind classification', () => {
+  it('login.salesforce.com org is production, not sandbox', () => {
+    const orgs = parseOrgList({ result: {
+      sandboxes: [{ username: 'admin@acme.com', alias: 'Prod',
+        loginUrl: 'https://login.salesforce.com' }],
+      nonScratchOrgs: [{ username: 'admin@acme.com', alias: 'Prod',
+        loginUrl: 'https://login.salesforce.com' }],
+    }});
+    expect(orgs).toHaveLength(1);
+    expect(orgs[0].kind).toBe('production');
+    expect(orgs[0].isSandbox).toBe(false);
+  });
+  it('sandbox My Domain and test login classify as sandbox', () => {
+    const orgs = parseOrgList({ result: { other: [
+      { username: 'a@acme.com.uat', alias: 'UAT',
+        instanceUrl: 'https://acme--uat.sandbox.my.salesforce.com',
+        loginUrl: 'https://login.salesforce.com' },
+    ]}});
+    expect(orgs[0].kind).toBe('sandbox');
+    expect(orgs[0].loginUrl).toBe('https://test.salesforce.com');
+  });
+});
