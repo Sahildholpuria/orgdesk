@@ -12,6 +12,16 @@ The UI follows Salesforce's own **Lightning Design System (SLDS)** — Salesforc
 
 > OrgDesk is a community project. It is not made by, endorsed by, or affiliated with Salesforce. Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.
 
+## Screenshots
+
+| Light mode — org overview | Dark mode |
+| --- | --- |
+| ![OrgDesk light mode](docs/screenshots/overview-light.png) | ![OrgDesk dark mode](docs/screenshots/overview-dark.png) |
+
+| Add an org (browser sign-in, no terminal) | SOQL query with results |
+| --- | --- |
+| ![Add an org in OrgDesk](docs/screenshots/add-org.png) | ![SOQL query in OrgDesk](docs/screenshots/soql.png) |
+
 ## Install
 
 **macOS — recommended (no Gatekeeper warning):**
