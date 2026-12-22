@@ -181,3 +181,16 @@ describe('v0.2 commands', () => {
     expect(validateClassNames('Foo; rm -rf')).not.toBeNull();
   });
 });
+
+describe('fresh login (different user)', () => {
+  it('builds the browser logout URL per org type', async () => {
+    const { logoutUrlFor } = await import('../src/shared/sfCore');
+    const base = { alias: 'UAT', setDefault: true, setDefaultDevHub: false };
+    expect(logoutUrlFor({ ...base, kind: 'sandbox' }))
+      .toBe('https://test.salesforce.com/secur/logout.jsp');
+    expect(logoutUrlFor({ ...base, kind: 'production' }))
+      .toBe('https://login.salesforce.com/secur/logout.jsp');
+    expect(logoutUrlFor({ ...base, kind: 'custom', instanceUrl: 'https://acme.my.salesforce.com' }))
+      .toBe('https://acme.my.salesforce.com/secur/logout.jsp');
+  });
+});

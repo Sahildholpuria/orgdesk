@@ -8,7 +8,7 @@
 
 OrgDesk is a thin, honest layer over Salesforce's official CLI (`sf`, formerly SFDX). Every button runs a real `sf` command on your computer, and the built-in **Command log** shows you exactly what ran. Anything you do in OrgDesk, you could also do in Terminal — OrgDesk just means you don't have to.
 
-The UI follows Salesforce's own **Lightning Design System (SLDS)** — Salesforce Sans, brand blue, navy navigation, underline tabs and the SLDS loading spinner — so it feels like a Salesforce product. It's fully responsive, from a full desktop window down to a narrow 380px window.
+The UI follows Salesforce's own **Lightning Design System (SLDS)** — Salesforce Sans, brand blue, navy navigation, underline tabs and the SLDS loading spinner — so it feels like a Salesforce product. It has **Light and Dark mode** (the ☾/☀ toggle at the top of the sidebar; your choice is remembered, and the first launch follows your system setting) and it's fully responsive, from a full desktop window down to a narrow 380px window.
 
 > OrgDesk is a community project. It is not made by, endorsed by, or affiliated with Salesforce. Salesforce and Salesforce CLI are trademarks of Salesforce, Inc.
 
@@ -48,6 +48,7 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Deploy / Retrieve** — pick your Salesforce project folder, validate (dry run), deploy with a test level, or retrieve metadata. Production deploys ask first.
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
 - **Toast messages** that dismiss themselves, and the Salesforce SLDS spinner wherever something is loading.
+- **Light / Dark mode** — one tap on the ☾/☀ icon at the top of the sidebar; remembered between launches.
 - **Demo mode** — try the whole UI with sample orgs, no Salesforce CLI needed (see below).
 
 ## Support this project ♥

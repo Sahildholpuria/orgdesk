@@ -72,6 +72,16 @@ export function loginInstanceUrl(req: LoginRequest): string {
   return 'https://login.salesforce.com';
 }
 
+/**
+ * Salesforce browser-session logout URL for a login request. The CLI web
+ * login reuses whatever Salesforce session the browser already has, so
+ * after de-authorising user A, a new login silently re-authorises A
+ * instead of asking for user B. Opening this first clears that session.
+ */
+export function logoutUrlFor(req: LoginRequest): string {
+  return `${loginInstanceUrl(req)}/secur/logout.jsp`;
+}
+
 /** Argument arrays for every action OrgDesk can run. This is the allowlist. */
 export const commands = {
   version: () => ['--version'],

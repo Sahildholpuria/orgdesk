@@ -398,10 +398,11 @@ function AddOrgDialog({ onClose, onDone, record }: {
   const [instanceUrl, setInstanceUrl] = useState('');
   const [setDefault, setSetDefault] = useState(true);
   const [setDefaultDevHub, setSetDefaultDevHub] = useState(false);
+  const [freshLogin, setFreshLogin] = useState(true);
   const [waiting, setWaiting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const req = { kind, alias, instanceUrl, setDefault, setDefaultDevHub };
+  const req = { kind, alias, instanceUrl, setDefault, setDefaultDevHub, freshLogin };
   const preview = previewCommand('sf', commands.login({
     ...req, alias: alias.trim() || (kind === 'sandbox' ? 'UAT' : 'Prod'),
   }));
@@ -472,6 +473,15 @@ function AddOrgDialog({ onClose, onDone, record }: {
             onChange={(e) => setSetDefaultDevHub(e.target.checked)} />
           Make this my default Dev Hub
         </label>
+        <label className="check">
+          <input type="checkbox" checked={freshLogin} disabled={waiting}
+            onChange={(e) => setFreshLogin(e.target.checked)} />
+          Ask for username/password — don't reuse the browser's previous user
+        </label>
+        <p className="muted small">
+          Without this, Salesforce may silently sign in whoever is already
+          logged in in your browser, even if you de-authorised them.
+        </p>
 
         <div className="preview">
           <span>Will run</span>

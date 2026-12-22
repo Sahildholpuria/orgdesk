@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 — 2026-12-22
+
+- Fix: authorising an org as a different user could silently pick the
+  previous user, because the browser still held their Salesforce
+  session. Add org now logs the browser session out first by default
+  ("Ask for username/password" checkbox), so Salesforce always asks
+  who is signing in
+
 ## 0.3.1 — 2026-12-22
 
 - Moved Support and theme controls to the top of the sidebar: compact

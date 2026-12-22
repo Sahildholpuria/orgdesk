@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { join } from 'node:path';
 import {
   commands, parseDebugLogs, parseLimits, parseLogBody, parseOrgList, parseSfJson,
   parseTestResult, previewCommand, redact, redactText,
-  validateAlias, validateClassNames, validateInstanceUrl, resolveWindowsSf,
+  validateAlias, validateClassNames, validateInstanceUrl, resolveWindowsSf, logoutUrlFor,
 } from '../shared/sfCore';
 import type {
   ActionResult, ApexTestResult, CliStatus, CommandLogEntry, DebugLog, DeployRequest,
@@ -196,6 +197,13 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
 
   const bin = await findBinary();
   if (!bin) return exec(args, () => []);
+  if (req.freshLogin) {
+    // Clear the browser's Salesforce session first, otherwise the OAuth
+    // page silently re-authorises the previously signed-in user even
+    // after they were de-authorised from the CLI.
+    await shell.openExternal(logoutUrlFor(req));
+    await new Promise((r) => setTimeout(r, 3000));
+  }
   // Web login waits for the person to finish in their browser — no short timeout,
   // and the UI offers Cancel (cancelLogin kills this child).
   const started = Date.now();

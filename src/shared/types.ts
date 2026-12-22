@@ -52,6 +52,9 @@ export interface LoginRequest {
   alias: string;
   setDefault: boolean;
   setDefaultDevHub: boolean;
+  /** log the browser out of Salesforce first so it cannot silently
+      re-authorise the previously signed-in user */
+  freshLogin?: boolean;
 }
 
 export interface QueryResult {
