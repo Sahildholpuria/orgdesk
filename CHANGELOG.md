@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-23
+
+- New UI: slate sidebar with Active connection card and section
+  navigation (Connections, Org Info, Query, Anonymous Apex, Apex
+  Tests, Debug Logs, Deploy & Retrieve); Connections home view with
+  search, type filter chips, group-by-type / flat list, status pills
+  and per-org actions menu; redesigned Add a connection dialog with
+  sign-in radio cards. Light and Dark mode both restyled
+
 ## 0.3.3 — 2026-12-22
 
 - Fix: orgs whose login URL is login.salesforce.com (the production
