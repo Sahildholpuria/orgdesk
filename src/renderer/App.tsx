@@ -14,32 +14,16 @@ const KIND_LABEL: Record<Org['kind'], string> = {
   devhub: 'Dev Hub', other: 'Org',
 };
 
-type View = 'connections' | 'overview' | 'soql' | 'apex' | 'tests' | 'logs' | 'deploy';
-
-const GROUP_ORDER: { kind: Org['kind']; title: string }[] = [
-  { kind: 'production', title: 'Production' },
-  { kind: 'devhub', title: 'Developer orgs' },
-  { kind: 'sandbox', title: 'Sandboxes' },
-  { kind: 'scratch', title: 'Scratch orgs' },
-  { kind: 'other', title: 'Other orgs' },
+/** Sidebar sections, in the order people think about their orgs. */
+const ORG_SECTIONS: { kind: Org['kind']; title: string; match: (o: Org) => boolean }[] = [
+  // A Dev Hub is usually also a production org, so it appears in both sections,
+  // exactly like the buckets in `sf org list`.
+  { kind: 'production', title: 'Production', match: (o) => o.kind === 'production' || o.kind === 'devhub' },
+  { kind: 'sandbox', title: 'Sandboxes', match: (o) => o.kind === 'sandbox' },
+  { kind: 'scratch', title: 'Scratch orgs', match: (o) => o.kind === 'scratch' },
+  { kind: 'devhub', title: 'Dev Hubs', match: (o) => o.kind === 'devhub' || o.isDefaultDevHub },
+  { kind: 'other', title: 'Other orgs', match: (o) => o.kind === 'other' },
 ];
-
-const KIND_GLYPH: Record<Org['kind'], string> = {
-  production: '▦', sandbox: '⧉', devhub: '</>', scratch: '✦', other: '☁',
-};
-
-function OrgIcon({ org }: { org: Org }) {
-  return (
-    <span className={`org-icon ${org.kind}`} aria-hidden>
-      {KIND_GLYPH[org.kind]}
-    </span>
-  );
-}
-
-function domainOf(org: Org): string {
-  const url = org.instanceUrl ?? org.loginUrl ?? '';
-  return url.replace(/^https?:\/\//, '').replace(/\/$/, '') || org.edition || '';
-}
 
 function Spinner({ label }: { label?: string }) {
   return (
@@ -55,6 +39,8 @@ export default function App() {
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [tab, setTab] = useState<
+    'overview' | 'soql' | 'apex' | 'tests' | 'logs' | 'deploy'>('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -140,148 +126,81 @@ export default function App() {
     }
   }
 
-  const [view, setView] = useState<View>('connections');
-  const [filter, setFilter] = useState<'all' | Org['kind']>('all');
-  const [grouped, setGrouped] = useState(true);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-
-  const visible = filtered.filter((o) => filter === 'all' || o.kind === filter);
-  const countOf = (kind: Org['kind']) => orgs.filter((o) => o.kind === kind).length;
-
-  const openOrg = (o: Org) => void act('open', () => api.openOrg(o.target),
-    `Opening ${o.target} in your browser…`);
-  const makeDefault = (o: Org, devHub: boolean) => void applyOrgList(
-    devHub ? 'devhub' : 'default', () => api.setDefault(o.target, devHub),
-    devHub ? `${o.target} is now your default Dev Hub.`
-      : `${o.target} is now your default org.`);
-  const logoutOrg = (o: Org) => {
-    if (window.confirm(
-      `Log out of ${o.target} (${o.username})?\n\n` +
-      'This removes the CLI sign-in from this computer. ' +
-      'You can add the org again any time.')) {
-      void applyOrgList('logout', () => api.logout(o.target),
-        `Logged out of ${o.target}.`);
-    }
-  };
-
-  const nav: { view: View; label: string; icon: string; badge?: number }[] = [
-    { view: 'connections', label: 'Connections', icon: '☁', badge: orgs.length },
-    { view: 'overview', label: 'Org Info', icon: 'ⓘ' },
-    { view: 'soql', label: 'Query', icon: '▦' },
-    { view: 'apex', label: 'Anonymous Apex', icon: '</>' },
-    { view: 'tests', label: 'Apex Tests', icon: '⚗' },
-    { view: 'logs', label: 'Debug Logs', icon: '☰' },
-    { view: 'deploy', label: 'Deploy & Retrieve', icon: '⇅' },
-  ];
-
-  const orgRow = (o: Org) => {
-    const active = org?.username === o.username;
-    const status = o.connectedStatus ?? 'Connected';
-    const okStatus = /connected|active/i.test(status);
-    return (
-      <div key={o.username} className={`conn-row ${active ? 'active' : ''}`}
-        onClick={() => setSelected(o.target)}>
-        <span className="conn-check">
-          <input type="checkbox" checked={active} aria-label={`Select ${o.target}`}
-            onChange={() => setSelected(o.target)}
-            onClick={(e) => e.stopPropagation()} />
-        </span>
-        <span className="conn-name">
-          <OrgIcon org={o} />
-          <span className="conn-name-text">
-            <strong>
-              {o.alias ?? o.username}
-              {active && <span className="pill active-pill">Active</span>}
-              {(o.isDevHub || o.isDefaultDevHub) && <span className="pill devhub-pill">Dev Hub</span>}
-              {o.isDefault && <span className="pill default-pill">Default</span>}
-            </strong>
-            <small>{o.username}</small>
-          </span>
-        </span>
-        <span className="conn-type">
-          <span>{KIND_LABEL[o.kind]}{o.kind === 'sandbox' ? '' : o.kind === 'devhub' ? ' org' : ''}</span>
-          <small>{domainOf(o)}</small>
-        </span>
-        <span className="conn-status">
-          <span className={`status-pill ${okStatus ? 'ok' : 'warn'}`}>● {status}</span>
-        </span>
-        <span className="conn-used muted">
-          {o.isDefault ? 'Default org' : o.expirationDate ? `Expires ${o.expirationDate}` : '—'}
-        </span>
-        <span className="conn-actions" onClick={(e) => e.stopPropagation()}>
-          <button className="icon-btn" title={`Open ${o.target} in browser`}
-            aria-label={`Open ${o.target} in browser`} disabled={busy !== null}
-            onClick={() => openOrg(o)}>↗</button>
-          <span className="menu-wrap">
-            <button className="icon-btn" title="More actions" aria-label={`More actions for ${o.target}`}
-              onClick={() => setMenuFor(menuFor === o.username ? null : o.username)}>•••</button>
-            {menuFor === o.username && (
-              <span className="menu" role="menu">
-                <button onClick={() => { setMenuFor(null); openOrg(o); }}>Open org</button>
-                {!o.isDefault && (
-                  <button onClick={() => { setMenuFor(null); makeDefault(o, false); }}>
-                    Set as default</button>
-                )}
-                {!o.isDefaultDevHub && (
-                  <button onClick={() => { setMenuFor(null); makeDefault(o, true); }}>
-                    Set as Dev Hub</button>
-                )}
-                <button className="danger" onClick={() => { setMenuFor(null); logoutOrg(o); }}>
-                  Log out</button>
-              </span>
-            )}
-          </span>
-        </span>
-      </div>
-    );
-  };
-
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="active-label">Active connection</div>
-        {org ? (
-          <div className="active-card">
-            <OrgIcon org={org} />
-            <span className="active-card-text">
-              <strong>{org.alias ?? org.username}</strong>
-              <small><span className="green-dot" /> {org.connectedStatus ?? 'Connected'}</small>
-            </span>
-            <button className="icon-btn light" title="Open org in browser"
-              aria-label="Open active org in browser" disabled={busy !== null}
-              onClick={() => openOrg(org)}>↗</button>
-            <button className="icon-btn light" title="Switch connection"
-              aria-label="Switch connection" onClick={() => setView('connections')}>⇅</button>
+        <div className="brand">
+          <div className="brand-mark" aria-hidden>☁</div>
+          <div>
+            <strong>OrgDesk</strong>
+            <span>Salesforce CLI, with buttons</span>
           </div>
-        ) : (
-          <div className="active-card empty-card">
-            <span className="active-card-text"><strong>No org yet</strong>
-              <small>Add a connection to start</small></span>
-          </div>
-        )}
+          <button
+            className="theme-icon"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          >
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
+        </div>
 
-        <nav className="side-nav" aria-label="OrgDesk">
-          {nav.map((item) => (
-            <button key={item.view}
-              className={`nav-item ${view === item.view ? 'active' : ''}`}
-              onClick={() => setView(item.view)}>
-              <span className="nav-icon" aria-hidden>{item.icon}</span>
-              <span className="nav-label">{item.label}</span>
-              {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
-            </button>
-          ))}
+        <div className="sidebar-actions">
+          <button className="primary" onClick={() => setShowAdd(true)}>
+            + Add org
+          </button>
+          <button className="donate" onClick={() => setShowDonate(true)}
+            title="Support this project">
+            <span aria-hidden>♥</span> Support
+          </button>
+        </div>
+        <input
+          className="search" placeholder="Search orgs…" value={search}
+          onChange={(e) => setSearch(e.target.value)} aria-label="Search orgs"
+        />
+
+        <nav className="org-list" aria-label="Authenticated orgs">
+          {ORG_SECTIONS.map((section) => {
+            const inSection = filtered.filter(section.match);
+            if (inSection.length === 0) return null;
+            return (
+              <div key={section.kind} className="org-section">
+                <div className="org-section-title">
+                  <span>{section.title}</span>
+                  <span className="count">{inSection.length}</span>
+                </div>
+                {inSection.map((o) => (
+                  <button
+                    key={`${section.kind}-${o.username}`}
+                    className={`org-item ${org?.username === o.username ? 'active' : ''}`}
+                    onClick={() => setSelected(o.target)}
+                  >
+                    <span className={`dot ${o.kind}`} aria-hidden />
+                    <span className="org-item-text">
+                      <strong>{o.alias ?? o.username}</strong>
+                      <small>
+                        {o.username}
+                        {o.isDefault ? ' · default' : ''}
+                        {o.isDefaultDevHub ? ' · Dev Hub' : ''}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+          {filtered.length === 0 && (
+            <p className="muted pad">
+              {orgs.length === 0
+                ? 'No orgs yet. Press “Add org” and sign in through your browser — no terminal needed.'
+                : 'No org matches that search.'}
+            </p>
+          )}
         </nav>
 
+
+
         <footer className="sidebar-footer">
-          <div className="settings-label">⚙ Settings</div>
-          <div className="row nowrap">
-            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
-              {theme === 'dark' ? '☀ Light' : '☾ Dark'}
-            </button>
-            <button className="donate" onClick={() => setShowDonate(true)}
-              title="Support this project">♥ Support</button>
-          </div>
           <div className={status?.found ? 'cli ok' : 'cli bad'}>
             {status === null
               ? <Spinner label="Checking Salesforce CLI…" />
@@ -290,129 +209,46 @@ export default function App() {
                 : '● Salesforce CLI not found'}
           </div>
           {!status?.found && status !== null && (
-            <button className="link" onClick={() => void api.openExternal(
-              'https://developer.salesforce.com/tools/salesforcecli')}>
+            <button
+              className="link"
+              onClick={() => void api.openExternal(
+                'https://developer.salesforce.com/tools/salesforcecli')}
+            >
               Install Salesforce CLI →
             </button>
           )}
-          <button onClick={() => setShowLogs((v) => !v)}>
-            Command log{logs.length ? ` (${logs.length})` : ''}
-          </button>
+          <div className="row">
+            <button onClick={() => void refresh()} disabled={busy !== null}>
+              {busy === 'refresh' ? <Spinner label="Refreshing…" /> : '↻ Refresh'}
+            </button>
+            <button onClick={() => setShowLogs((v) => !v)}>
+              Command log{logs.length ? ` (${logs.length})` : ''}
+            </button>
+          </div>
         </footer>
       </aside>
 
-      <main className="main" onClick={() => menuFor && setMenuFor(null)}>
+      <main className="main">
         {error && <div className="banner error" role="alert">{error}</div>}
         {notice && <div className="banner ok">{notice}</div>}
 
-        {view === 'connections' ? (
-          <>
-            <header className="page-header">
-              <div>
-                <h1>Connections</h1>
-                <p className="muted">
-                  {orgs.length} connection{orgs.length === 1 ? '' : 's'}
-                  {org ? ` · Active: ${org.alias ?? org.username}` : ''}
-                </p>
-              </div>
-              <div className="header-tools">
-                <span className="search-pill">
-                  <span aria-hidden>⌕</span>
-                  <input placeholder="Search alias or username" value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    aria-label="Search alias or username" />
-                </span>
-                <button className="icon-btn circle" title="Refresh" aria-label="Refresh"
-                  disabled={busy !== null} onClick={() => void refresh()}>
-                  {busy === 'refresh' ? <Spinner /> : '↻'}
-                </button>
-                <button className="primary pill-btn" onClick={() => setShowAdd(true)}>
-                  + Add connection
-                </button>
-              </div>
-            </header>
-
-            <div className="chips-row">
-              <div className="chips" role="tablist" aria-label="Filter by type">
-                <button className={filter === 'all' ? 'active' : ''}
-                  onClick={() => setFilter('all')}>All <span>{orgs.length}</span></button>
-                {countOf('production') > 0 && (
-                  <button className={filter === 'production' ? 'active' : ''}
-                    onClick={() => setFilter('production')}>
-                    Production <span>{countOf('production')}</span></button>
-                )}
-                {countOf('devhub') > 0 && (
-                  <button className={filter === 'devhub' ? 'active' : ''}
-                    onClick={() => setFilter('devhub')}>
-                    Developer <span>{countOf('devhub')}</span></button>
-                )}
-                {countOf('sandbox') > 0 && (
-                  <button className={filter === 'sandbox' ? 'active' : ''}
-                    onClick={() => setFilter('sandbox')}>
-                    Sandboxes <span>{countOf('sandbox')}</span></button>
-                )}
-                {countOf('scratch') > 0 && (
-                  <button className={filter === 'scratch' ? 'active' : ''}
-                    onClick={() => setFilter('scratch')}>
-                    Scratch <span>{countOf('scratch')}</span></button>
-                )}
-              </div>
-              <select className="group-select" aria-label="Grouping"
-                value={grouped ? 'grouped' : 'flat'}
-                onChange={(e) => setGrouped(e.target.value === 'grouped')}>
-                <option value="grouped">Group by type</option>
-                <option value="flat">Flat list</option>
-              </select>
-            </div>
-
-            {orgs.length === 0 ? (
-              <section className="empty">
-                <h2>Your Salesforce orgs, one window</h2>
-                <p>
-                  Add a production org, sandbox or My Domain and OrgDesk runs the
-                  official <code>sf org login web</code> flow for you. You type your
-                  password only on Salesforce's own login page — OrgDesk never sees
-                  or stores it.
-                </p>
-                <button className="primary pill-btn" onClick={() => setShowAdd(true)}>
-                  + Add your first connection</button>
-              </section>
-            ) : visible.length === 0 ? (
-              <p className="muted pad">No connection matches that search/filter.</p>
-            ) : (
-              <section className="conn-table" aria-label="Connections">
-                <div className="conn-head">
-                  <span /><span>Name</span><span className="conn-type">Type</span>
-                  <span className="conn-status">Status</span><span className="conn-used">Last used</span><span />
-                </div>
-                {grouped
-                  ? GROUP_ORDER.map((g) => {
-                      const rows = visible.filter((o) => o.kind === g.kind);
-                      if (!rows.length) return null;
-                      return (
-                        <div key={g.kind}>
-                          <div className="group-head">{g.title} <span>{rows.length}</span></div>
-                          {rows.map(orgRow)}
-                        </div>
-                      );
-                    })
-                  : visible.map(orgRow)}
-              </section>
-            )}
-          </>
-        ) : !org ? (
+        {!org ? (
           <section className="empty">
-            <h2>No active connection</h2>
-            <p>Add a connection first, then this section works against it.</p>
-            <button className="primary pill-btn" onClick={() => setShowAdd(true)}>
-              + Add connection</button>
+            <h1>Your Salesforce orgs, one window</h1>
+            <p>
+              Add a production org, sandbox or My Domain and OrgDesk runs the
+              official <code>sf org login web</code> flow for you. You type your
+              password only on Salesforce's own login page — OrgDesk never sees
+              or stores it.
+            </p>
+            <button className="primary" onClick={() => setShowAdd(true)}>+ Add your first org</button>
           </section>
         ) : (
           <>
-            <header className="page-header">
+            <header className="org-header">
               <div>
-                <h1>{nav.find((n) => n.view === view)?.label}</h1>
-                <p className="muted">{org.alias ?? org.username} · {org.username}</p>
+                <h1>{org.alias ?? org.username}</h1>
+                <p className="muted">{org.username}</p>
                 <div className="badges">
                   <span className={`badge ${org.kind}`}>{KIND_LABEL[org.kind]}</span>
                   {org.isDefault && <span className="badge">Default org</span>}
@@ -422,22 +258,61 @@ export default function App() {
                 </div>
               </div>
               <div className="actions">
-                <button className="primary pill-btn" disabled={busy !== null}
-                  onClick={() => openOrg(org)}>Open org ↗</button>
+                <button
+                  className="primary" disabled={busy !== null}
+                  onClick={() => void act('open', () => api.openOrg(org.target),
+                    `Opening ${org.target} in your browser…`)}
+                >
+                  Open org ↗
+                </button>
                 {!org.isDefault && (
-                  <button className="pill-btn" disabled={busy !== null}
-                    onClick={() => makeDefault(org, false)}>Set as default</button>
+                  <button disabled={busy !== null} onClick={() => void applyOrgList(
+                    'default', () => api.setDefault(org.target, false),
+                    `${org.target} is now your default org.`)}>
+                    Set as default
+                  </button>
                 )}
                 {!org.isDefaultDevHub && (
-                  <button className="pill-btn" disabled={busy !== null}
-                    onClick={() => makeDefault(org, true)}>Set as Dev Hub</button>
+                  <button disabled={busy !== null} onClick={() => void applyOrgList(
+                    'devhub', () => api.setDefault(org.target, true),
+                    `${org.target} is now your default Dev Hub.`)}>
+                    Set as Dev Hub
+                  </button>
                 )}
-                <button className="danger pill-btn" disabled={busy !== null}
-                  onClick={() => logoutOrg(org)}>Log out</button>
+                <button
+                  className="danger" disabled={busy !== null}
+                  onClick={() => {
+                    if (window.confirm(
+                      `Log out of ${org.target} (${org.username})?\n\n` +
+                      'This removes the CLI sign-in from this computer. ' +
+                      'You can add the org again any time.')) {
+                      void applyOrgList('logout', () => api.logout(org.target),
+                        `Logged out of ${org.target}.`);
+                    }
+                  }}
+                >
+                  Log out
+                </button>
               </div>
             </header>
 
-            {view === 'overview' && (
+            <div className="tabs" role="tablist">
+              {([
+                ['overview', 'Overview'],
+                ['soql', 'SOQL query'],
+                ['apex', 'Anonymous Apex'],
+                ['tests', 'Apex tests'],
+                ['logs', 'Debug logs'],
+                ['deploy', 'Deploy / Retrieve'],
+              ] as const).map(([t, label]) => (
+                <button key={t} role="tab" aria-selected={tab === t}
+                  className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'overview' && (
               <section className="card">
                 <dl className="facts">
                   <div><dt>Instance</dt><dd>{org.instanceUrl ?? '—'}</dd></div>
@@ -464,11 +339,12 @@ export default function App() {
                 }} />
               </section>
             )}
-            {view === 'soql' && <SoqlPanel org={org} act={act} />}
-            {view === 'apex' && <ApexPanel org={org} act={act} />}
-            {view === 'tests' && <TestsPanel org={org} act={act} />}
-            {view === 'logs' && <LogsPanel org={org} act={act} />}
-            {view === 'deploy' && <DeployPanel org={org} act={act} />}
+
+            {tab === 'soql' && <SoqlPanel org={org} act={act} />}
+            {tab === 'apex' && <ApexPanel org={org} act={act} />}
+            {tab === 'tests' && <TestsPanel org={org} act={act} />}
+            {tab === 'logs' && <LogsPanel org={org} act={act} />}
+            {tab === 'deploy' && <DeployPanel org={org} act={act} />}
           </>
         )}
 
@@ -503,7 +379,7 @@ export default function App() {
           onDone={(data) => {
             setOrgs(data);
             setShowAdd(false);
-            setNotice('Connection added. It is ready in the list.');
+            setNotice('Org added. It is ready in the list on the left.');
           }}
           record={record}
         />
@@ -517,7 +393,7 @@ function AddOrgDialog({ onClose, onDone, record }: {
   onDone: (orgs: Org[]) => void;
   record: <T>(res: ActionResult<T>) => T | undefined;
 }) {
-  const [kind, setKind] = useState<LoginKind>('production');
+  const [kind, setKind] = useState<LoginKind>('sandbox');
   const [alias, setAlias] = useState('');
   const [instanceUrl, setInstanceUrl] = useState('');
   const [setDefault, setSetDefault] = useState(true);
@@ -546,34 +422,33 @@ function AddOrgDialog({ onClose, onDone, record }: {
     else setFormError('Login did not finish — see the message behind this dialog and the command log.');
   }
 
-  const options: { value: LoginKind; title: string; sub: string }[] = [
-    { value: 'production', title: 'Production or Developer Edition', sub: 'login.salesforce.com' },
-    { value: 'sandbox', title: 'Sandbox', sub: 'test.salesforce.com' },
-    { value: 'custom', title: 'My Domain URL', sub: 'For orgs that use their own sign-in address' },
-  ];
-
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label="Add a connection">
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Add org">
       <div className="dialog">
-        <h2>Add a connection</h2>
+        <h2>Add an org</h2>
         <p className="muted">
-          Your password goes only to Salesforce. OrgDesk never sees or stores it.
+          Your browser will open Salesforce's login page. Enter your username,
+          password and verification there — never in OrgDesk.
         </p>
 
-        <label className="field-label">Where do you sign in?</label>
-        <div className="radio-cards" role="radiogroup" aria-label="Where do you sign in?">
-          {options.map((o) => (
-            <button key={o.value} role="radio" aria-checked={kind === o.value}
-              className={`radio-card ${kind === o.value ? 'selected' : ''}`}
-              onClick={() => setKind(o.value)} disabled={waiting}>
-              <span className="radio-dot" aria-hidden />
-              <span>
-                <strong>{o.title}</strong>
-                <small>{o.sub}</small>
-              </span>
+        <label>Org type</label>
+        <div className="segmented">
+          {([
+            ['sandbox', 'Sandbox'],
+            ['production', 'Production / Dev'],
+            ['custom', 'My Domain'],
+          ] as [LoginKind, string][]).map(([value, label]) => (
+            <button key={value} className={kind === value ? 'active' : ''}
+              onClick={() => setKind(value)} disabled={waiting}>
+              {label}
             </button>
           ))}
         </div>
+        <p className="muted small">
+          {kind === 'sandbox' && 'Signs in at test.salesforce.com — use your sandbox username, e.g. you@company.com.uat'}
+          {kind === 'production' && 'Signs in at login.salesforce.com — production, Developer Edition or Dev Hub.'}
+          {kind === 'custom' && 'For orgs that require their My Domain login page.'}
+        </p>
 
         {kind === 'custom' && (
           <>
@@ -584,15 +459,14 @@ function AddOrgDialog({ onClose, onDone, record }: {
           </>
         )}
 
-        <label htmlFor="alias">Name this connection</label>
-        <input id="alias" placeholder="e.g. acme-uat"
+        <label htmlFor="alias">Alias (short name in OrgDesk)</label>
+        <input id="alias" placeholder={kind === 'sandbox' ? 'UAT' : 'Prod'}
           value={alias} onChange={(e) => setAlias(e.target.value)} disabled={waiting} />
-        <p className="muted small">This becomes the alias you can use in sf commands.</p>
 
         <label className="check">
           <input type="checkbox" checked={setDefault} disabled={waiting}
             onChange={(e) => setSetDefault(e.target.checked)} />
-          Also make it the default org for sf in Terminal
+          Make this my default org
         </label>
         <label className="check">
           <input type="checkbox" checked={setDefaultDevHub} disabled={waiting}
@@ -622,12 +496,12 @@ function AddOrgDialog({ onClose, onDone, record }: {
 
         <div className="row end">
           {waiting ? (
-            <button className="pill-btn" onClick={() => void api.cancelLogin()}>Cancel login</button>
+            <button onClick={() => void api.cancelLogin()}>Cancel login</button>
           ) : (
-            <button className="pill-btn" onClick={onClose}>Cancel</button>
+            <button onClick={onClose}>Cancel</button>
           )}
-          <button className="primary pill-btn" onClick={() => void submit()} disabled={waiting}>
-            {waiting ? <Spinner label="Waiting…" /> : 'Continue in browser'}
+          <button className="primary" onClick={() => void submit()} disabled={waiting}>
+            {waiting ? <Spinner label="Waiting…" /> : 'Sign in with browser'}
           </button>
         </div>
       </div>
