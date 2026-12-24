@@ -66,6 +66,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   database: <><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></>,
   chevrons: <path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>,
   star: <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8Z"/>,
+  loginAs: <><circle cx="10" cy="8" r="3.5"/><path d="M4 20c.6-3.2 3-5 6-5 1.2 0 2.3.3 3.2.8M15.5 15.5H21m0 0-2.5-2.5m2.5 2.5-2.5 2.5"/></>,
   users: <><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.6-3.2 2.9-5 6-5s5.4 1.8 6 5M16 5.6a3.5 3.5 0 0 1 0 5.9M17.8 15.3c1.7.7 2.8 2.3 3.2 4.7"/></>,
 };
 function Icon({ name, size = 16 }: { name: string; size?: number }) {
@@ -321,9 +322,10 @@ function confirmAction(text: string): Promise<boolean> {
     Assign: 'Assign', Abort: 'Abort', Unschedule: 'Unschedule',
     Refresh: 'Refresh',
   };
-  const verb = verbMap[first] ?? 'Continue';
-  const destructive = ['Delete', 'Clean', 'Log Out', 'Cancel Deployment',
-    'Abort', 'Unschedule', 'Remove'].includes(verb);
+  const loginAs = title.startsWith('Log in as');
+  const verb = loginAs ? 'Log In' : verbMap[first] ?? 'Continue';
+  const destructive = !loginAs && ['Delete', 'Clean', 'Log Out',
+    'Cancel Deployment', 'Abort', 'Unschedule', 'Remove'].includes(verb);
   return new Promise((resolve) => {
     if (!alertSetter) { resolve(false); return; }
     alertSetter({ title: `${title}?`, message: rest.join('\n\n'),
@@ -881,6 +883,7 @@ export default function App() {
           </section>
         ) : (
           <>
+            <div className="sticky-orgbar">
             <header className="org-header">
               <div>
                 <h1>{org.alias ?? org.username}</h1>
@@ -970,6 +973,7 @@ export default function App() {
                   {label}
                 </button>
               ))}
+            </div>
             </div>
 
             <div key={`${org.target}-${tab}`} className="tab-panel">
@@ -2247,6 +2251,22 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
     JSON.stringify(r).toLowerCase().includes(search.trim().toLowerCase()));
   const confirmProd = async (what: string) => await confirmAction(
     `${what} in ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?`);
+  async function loginAs(user: Record<string, unknown>) {
+    const ok = await confirmAction(
+      `Log in as ${cellText(user.Name)} in ${org.target}?` +
+      '\n\nOpens your browser signed in as this user. The org must have ' +
+      '"Administrators Can Log in as Any User" enabled in Setup (or the ' +
+      'user must grant you login access), and you need Modify All Data / ' +
+      'Manage Users permission.' +
+      (production
+        ? '\n\nThis is a PRODUCTION org — anything you do will be as this user.'
+        : ''));
+    if (!ok) return;
+    setRunning(true);
+    await act('login-as', () => api.loginAsUser(org.target, String(user.Id)),
+      `Opening browser as ${cellText(user.Name)}…`);
+    setRunning(false);
+  }
   async function loadPermSets(user: Record<string, unknown>) {
     setRunning(true);
     const data = await act('permsets',
@@ -2284,7 +2304,7 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
           <table>
             <thead><tr>
               <th>Name</th><th>Username</th><th>Email</th><th>Profile</th>
-              <th>Role</th><th>Active</th><th>Last login</th>
+              <th>Role</th><th>Active</th><th>Last login</th><th />
             </tr></thead>
             <tbody>
               {records.map((r) => (
@@ -2299,6 +2319,15 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
                   <td title={cellText(r.Profile)}><span className="cell-clip">{cellText(r.Profile)}</span></td>
                   <td>{cellText(r.UserRole)}</td><td>{cellText(r.IsActive)}</td>
                   <td>{cellText(r.LastLoginDate)}</td>
+                  <td>
+                    <button className="row-action" disabled={running || r.IsActive !== true}
+                      title={r.IsActive === true
+                        ? `Log in as ${cellText(r.Name)} in the browser`
+                        : 'Inactive users cannot be logged in as'}
+                      onClick={(e) => { e.stopPropagation(); void loginAs(r); }}>
+                      <Icon name="loginAs" size={14} /> Log in as
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -2317,6 +2346,13 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
             <Fact label="Last login" value={cellText(selectedUser.LastLoginDate)} />
           </dl>
           <div className="row user-actions">
+            <button className="primary" disabled={running || selectedUser.IsActive !== true}
+              title={selectedUser.IsActive === true
+                ? 'Open the browser signed in as this user'
+                : 'Inactive users cannot be logged in as'}
+              onClick={() => void loginAs(selectedUser)}>
+              <Icon name="loginAs" size={15} /> Log in as {cellText(selectedUser.Name)}
+            </button>
             <button disabled={running} onClick={async () => {
               if (!(await confirmProd(`Freeze ${cellText(selectedUser.Name)} (blocks login, keeps license)`))) return;
               setRunning(true);

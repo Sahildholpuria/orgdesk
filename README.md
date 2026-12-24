@@ -57,7 +57,7 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Debug logs** — list, read and delete logs; turn on logging for a user (TraceFlag).
 - **Deploy / Retrieve** — validate, deploy, retrieve, deployment status with cancel, and compare your project against the org.
 - **Schema** — searchable object list with fields, plus a draggable diagram (lookup lines, zoom, Mermaid/SVG export).
-- **Users** — list with search/filter; freeze/unfreeze, generate password (shown once), permission sets.
+- **Users** — list with search/filter; **Log in as** any active user in the browser (needs "Administrators Can Log in as Any User" in Setup), freeze/unfreeze, generate password (shown once), permission sets.
 - **Jobs** — scheduled + async jobs; abort, unschedule, auto-refresh.
 - **Packages** — installed packages, install by 04t ID, Dev Hub package/version lists.
 - **Import & Export** — export CSV/Excel/JSON, import CSV/Excel with Bulk upsert, and copy records between orgs (check counts first).
@@ -134,7 +134,7 @@ Nowhere in OrgDesk. It reads them from the Salesforce CLI (`sf org list`) every 
 | Backup | `sf data query … "SELECT FIELDS(ALL) FROM Account LIMIT 2000"` → CSV per object |
 | Scratch orgs | `sf org create scratch --target-dev-hub Prod --edition developer --duration-days 7 --alias feat --json` · `sf org delete scratch` · `sf org list --clean --no-prompt` |
 | Copy records | `sf data query` (source) → `sf data import bulk` / `sf data upsert bulk --external-id Id` (target) |
-| Users actions | `sf data update record --sobject UserLogin` (freeze) · `sf org generate password --on-behalf-of …` · PermissionSetAssignment create/delete |
+| Users actions | Log in as: `sf org open --path /servlet/servlet.su?oid=…&suorgadminid=… --url-only` (frontdoor URL never logged) · `sf data update record --sobject UserLogin` (freeze) · `sf org generate password --on-behalf-of …` · PermissionSetAssignment create/delete |
 | Jobs | `System.abortJob('<id>')` via `sf apex run` |
 | Deploy status | Tooling `DeployRequest` query · `sf project deploy cancel --job-id …` |
 

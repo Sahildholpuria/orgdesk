@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.5 — 2026-12-24
+
+- Sticky header: toolbar, org header and tabs stay fixed on top while content scrolls
+
+- **Log in as user** in the Users tab: per-row button + selected-user
+  action open the browser signed in as that user (Salesforce
+  `servlet.su` login-as via a CLI frontdoor URL). HIG confirm explains
+  the org setting ("Administrators Can Log in as Any User") and
+  permission needed, with an extra production warning; inactive users
+  are disabled. The frontdoor URL is a live credential — opened in
+  the main process only, never shown or logged (sid/otp redacted)
+
+
 ## 0.5.4 — 2026-12-24
 
 - Custom Mac popup menus replace every native dropdown (test level,

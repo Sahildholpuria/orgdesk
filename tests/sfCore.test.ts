@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ASYNC_JOBS_SOQL, SANDBOXES_SOQL, USERS_SOQL, buildBackupManifest,
   buildHealthFindings, buildMermaid, commands, compareVersions, copyableFields,
-  editableFields, parseDescribe, parseFromObject, parseObjectList, parseOrgList,
+  editableFields, loginAsPath, loginAsUrl, parseDescribe, parseFrontdoorUrl, parseFromObject, parseObjectList, parseOrgList,
   parsePackages, parseSfJson, parseViolations, recordsToCsv, redact, simpleDiff,
   soqlEscape, validateAlias, validateApiName, validateInstanceUrl,
   validatePackageId, validateRecordId, validateRelativePath, validateSandboxName,
@@ -452,5 +452,49 @@ describe('v0.5.0 Phase B pure logic', () => {
       'data', 'import', 'bulk', '--sobject', 'Account', '--file', 'in.csv',
       '--line-ending', 'LF', '--wait', '10', '--target-org', 'UAT', '--json',
     ]);
+  });
+});
+
+
+describe('login as user', () => {
+  it('builds servlet.su path with oid, suorgadminid, retURL and targetURL', () => {
+    const built = loginAsPath('00D5g000004ABCD', '005000000000002');
+    expect(built.path).toBe(
+      '/servlet/servlet.su?oid=00D5g000004ABCD&suorgadminid=005000000000002' +
+      '&retURL=%2Flightning%2Fpage%2Fhome&targetURL=%2Flightning%2Fpage%2Fhome');
+    expect(commands.openUrlOnly('UAT', built.path!)).toEqual([
+      'org', 'open', '--target-org', 'UAT', '--path', built.path,
+      '--url-only', '--json',
+    ]);
+  });
+
+  it('rejects bad org/user IDs and non-Salesforce instance URLs', () => {
+    expect(loginAsPath('nope', '005000000000002').error).toBeTruthy();
+    expect(loginAsPath('00D5g000004ABCD', 'x; rm -rf').error).toBeTruthy();
+    expect(loginAsPath('00D5g000004ABCD', '').error).toBeTruthy();
+    expect(loginAsUrl('https://evil.example.com',
+      '00D5g000004ABCD', '005000000000002').error).toBeTruthy();
+    expect(loginAsUrl('https://acme--uat.sandbox.my.salesforce.com',
+      '00D5g000004ABCD', '005000000000002').url)
+      .toContain('https://acme--uat.sandbox.my.salesforce.com/servlet/servlet.su?');
+  });
+
+  it('parses only https Salesforce frontdoor URLs', () => {
+    expect(parseFrontdoorUrl({ result: {
+      url: 'https://acme.my.salesforce.com/secur/frontdoor.jsp?sid=abc&retURL=%2Fx',
+    } })).toContain('frontdoor.jsp');
+    expect(parseFrontdoorUrl({ result: { url: 'https://evil.example.com/?sid=abc' } }))
+      .toBeNull();
+    expect(parseFrontdoorUrl({ result: {} })).toBeNull();
+    expect(parseFrontdoorUrl(null)).toBeNull();
+  });
+
+  it('redacts frontdoor sid/otp so they never reach the command log', () => {
+    const out = redact({
+      result: { url: 'https://acme.my.salesforce.com/secur/frontdoor.jsp?sid=SECRET123&otp=OTP456&retURL=%2Flightning' },
+    }) as { result: { url: string } };
+    expect(out.result.url).not.toContain('SECRET123');
+    expect(out.result.url).not.toContain('OTP456');
+    expect(out.result.url).toContain('sid=[redacted]');
   });
 });

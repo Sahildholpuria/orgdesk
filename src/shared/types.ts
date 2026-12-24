@@ -170,6 +170,7 @@ export interface OrgDeskApi {
   login(req: LoginRequest): Promise<ActionResult<Org[]>>;
   cancelLogin(): Promise<boolean>;
   openOrg(target: string, destination?: 'setup'): Promise<ActionResult>;
+  loginAsUser(target: string, userId: string): Promise<ActionResult>;
   displayOrg(target: string): Promise<ActionResult<Record<string, unknown>>>;
   setDefault(target: string, devHub: boolean): Promise<ActionResult<Org[]>>;
   logout(target: string): Promise<ActionResult<Org[]>>;

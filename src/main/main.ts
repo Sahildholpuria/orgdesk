@@ -180,6 +180,8 @@ app.whenReady().then(() => {
   ipcMain.handle('orgs:open', (_e, target: string, destination?: string) =>
     sf.openOrg(String(target), destination === 'setup' ? 'setup' : undefined));
   ipcMain.handle('orgs:display', (_e, target: string) => sf.displayOrg(String(target)));
+  ipcMain.handle('orgs:login-as', (_e, target: string, userId: string) =>
+    sf.loginAsUser(String(target), String(userId)));
   ipcMain.handle('orgs:set-default', (_e, target: string, devHub: boolean) =>
     sf.setDefault(String(target), Boolean(devHub)));
   ipcMain.handle('orgs:logout', (_e, target: string) => sf.logout(String(target)));

@@ -1559,3 +1559,30 @@ input, textarea { border-radius: 8px; }
 .popup-wrap.popup-field { max-width: 380px; }
 :root[data-theme='dark'] button.fav-btn.active { color: #ffd60a; }
 :root[data-theme='dark'] button.fav-btn:hover:not(:disabled) { color: #ffd60a; }
+
+/* Log in as — compact row action in the Users table */
+button.row-action {
+  min-height: 28px; padding: 3px 10px; font-size: 12.5px; font-weight: 600;
+  white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+}
+
+/* ---------- v0.5.5 sticky header: toolbar + org header + tabs stay on top ---------- */
+.utility-toolbar {
+  position: sticky; top: 0; z-index: 40;
+}
+.sticky-orgbar {
+  position: sticky; top: 52px; z-index: 35;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), 0 8px 24px rgba(3, 45, 66, .06);
+  padding: 12px 4px 10px;
+  margin-bottom: 14px;
+}
+.sticky-orgbar .org-header { margin-bottom: 10px; }
+.sticky-orgbar .tabs { margin-bottom: 0; }
+@media (max-width: 700px) {
+  .utility-toolbar { top: 0; }
+  .sticky-orgbar { top: 50px; padding-top: 10px; }
+}

@@ -53,6 +53,8 @@ export const fallbackApi: OrgDeskApi = {
   cancelLogin: async () => true,
   openOrg: async (target, destination) => result(undefined,
     `sf org open --target-org ${target}${destination === 'setup' ? ' --path lightning/setup/SetupOneHome/home' : ''}`),
+  loginAsUser: async (target, userId) => result(undefined,
+    `sf org open --target-org ${target} --path /servlet/servlet.su (user ${userId}) --url-only`),
   displayOrg: async (target) =>
     result({ ...(state.find((o) => o.target === target) ?? {}) }, `sf org display --target-org ${target}`),
   setDefault: async (target, devHub) => {

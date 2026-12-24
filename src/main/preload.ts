@@ -8,6 +8,7 @@ const api: OrgDeskApi = {
   login: (req: LoginRequest) => ipcRenderer.invoke('orgs:login', req),
   cancelLogin: () => ipcRenderer.invoke('orgs:cancel-login'),
   openOrg: (target, destination) => ipcRenderer.invoke('orgs:open', target, destination),
+  loginAsUser: (target, userId) => ipcRenderer.invoke('orgs:login-as', target, userId),
   displayOrg: (target) => ipcRenderer.invoke('orgs:display', target),
   setDefault: (target, devHub) => ipcRenderer.invoke('orgs:set-default', target, devHub),
   logout: (target) => ipcRenderer.invoke('orgs:logout', target),

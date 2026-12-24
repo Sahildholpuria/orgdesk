@@ -15,7 +15,7 @@ import {
   soqlEscape, validateAlias, validateApiName, validateClassNames, validateInstanceUrl,
   validatePackageId, validateRecordId, validateRelativePath, validateSandboxName,
   validateSandboxTarget, validateUsername, validateWhere,
-  resolveWindowsSf, logoutUrlFor,
+  resolveWindowsSf, logoutUrlFor, loginAsPath, loginAsUrl, parseFrontdoorUrl,
 } from '../shared/sfCore';
 import type {
   ActionResult, ApexTestResult, BackupResult, CliStatus, CodeAnalyzerResult,
@@ -305,6 +305,56 @@ export async function openOrg(
   const dest = destination === 'setup' ? 'setup' : undefined;
   if (MOCK) return { ok: true, log: mockLog(commands.open(target, dest)) };
   return exec(commands.open(target, dest), () => undefined);
+}
+
+/**
+ * Log in as another user: build the servlet.su path from the org Id
+ * (via org display, tokens redacted) + user Id, ask the CLI for a
+ * frontdoor URL to that path, and open it in the browser. The
+ * frontdoor URL is a live credential — opened here in the main
+ * process, never returned to the renderer or written to the log
+ * (redact() strips sid/otp from command output).
+ */
+export async function loginAsUser(
+  target: string, userId: string,
+): Promise<ActionResult> {
+  const userErr = validateRecordId(userId, 'User ID');
+  if (userErr) return { ok: false, error: userErr,
+    log: mockLog(['org', 'open', '--target-org', target, '--url-only']) };
+  if (MOCK) {
+    const org = mockState.find((o) => o.target === target);
+    const built = loginAsPath(org?.orgId ?? '', userId);
+    if (!built.path) return { ok: false, error: built.error,
+      log: mockLog(['org', 'open', '--target-org', target, '--url-only']) };
+    return { ok: true, log: mockLog(commands.openUrlOnly(target, built.path)) };
+  }
+  const display = await displayOrg(target);
+  if (!display.ok || !display.data) {
+    return { ok: false, error: display.error ?? 'Could not read org details.',
+      log: display.log };
+  }
+  const orgId = String(display.data.orgId ?? display.data.id ?? '');
+  const instanceUrl = String(display.data.instanceUrl ?? '');
+  const built = loginAsPath(orgId, userId);
+  if (!built.path) return { ok: false, error: built.error, log: display.log };
+  const args = commands.openUrlOnly(target, built.path);
+  const res = await exec(args, (p) => parseFrontdoorUrl(p));
+  if (res.ok && res.data) {
+    await shell.openExternal(res.data);
+    return { ok: true, log: res.log };
+  }
+  // Older CLI without --url-only (or no URL returned): open the
+  // servlet.su URL directly — works when the browser already holds
+  // an admin session for this org.
+  const direct = loginAsUrl(instanceUrl, orgId, userId);
+  if (direct.url) {
+    await shell.openExternal(direct.url);
+    return { ok: true, log: res.log };
+  }
+  return { ok: false,
+    error: res.error ?? direct.error ?? 'Could not open the login-as page. ' +
+      'Check that "Administrators Can Log in as Any User" is enabled in Setup.',
+    log: res.log };
 }
 
 export async function displayOrg(

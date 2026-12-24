@@ -32,6 +32,8 @@ export function redact(value: unknown): unknown {
     return value
       .replace(/force:\/\/[^\s"']+/g, 'force://[redacted]')
       .replace(/\b00D[A-Za-z0-9]{12,15}![A-Za-z0-9._-]+/g, '[redacted-token]')
+      // Frontdoor URLs are live credentials: never let sid/otp reach UI/log.
+      .replace(/([?&](?:sid|otp)=)[^&\s"']+/gi, '$1[redacted]')
       .replace(/(accessToken|refreshToken|password)["']?\s*[:=]\s*["'][^"']*["']/gi, '$1: "[redacted]"');
   }
   return value;
@@ -82,6 +84,51 @@ export function logoutUrlFor(req: LoginRequest): string {
   return `${loginInstanceUrl(req)}/secur/logout.jsp`;
 }
 
+/**
+ * Salesforce "Log in as another user" (servlet.su) path. Needs BOTH
+ * retURL and targetURL or the tab parks on the servlet URL. Requires
+ * the org setting "Administrators Can Log in as Any User" (or the user
+ * granting login access) plus Modify All Data / Manage Users.
+ */
+export function loginAsPath(orgId: string, userId: string):
+  { path?: string; error?: string } {
+  const orgErr = validateRecordId(orgId, 'Org ID');
+  if (orgErr) return { error: orgErr };
+  const userErr = validateRecordId(userId, 'User ID');
+  if (userErr) return { error: userErr };
+  const home = encodeURIComponent('/lightning/page/home');
+  return {
+    path: `/servlet/servlet.su?oid=${orgId.trim()}` +
+      `&suorgadminid=${userId.trim()}&retURL=${home}&targetURL=${home}`,
+  };
+}
+
+/** Absolute login-as URL on a validated Salesforce instance domain. */
+export function loginAsUrl(instanceUrl: string, orgId: string, userId: string):
+  { url?: string; error?: string } {
+  const inst = validateInstanceUrl(instanceUrl);
+  if (!inst.url) return { error: inst.error ?? 'Invalid instance URL.' };
+  const built = loginAsPath(orgId, userId);
+  if (!built.path) return { error: built.error };
+  return { url: `${inst.url}${built.path}` };
+}
+
+/** Extract + validate the frontdoor URL from `sf org open --url-only`. */
+export function parseFrontdoorUrl(payload: unknown): string | null {
+  const result = payload && typeof payload === 'object'
+    ? (payload as Record<string, unknown>).result : undefined;
+  const url = result && typeof result === 'object'
+    ? (result as Record<string, unknown>).url : undefined;
+  if (typeof url !== 'string') return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return null;
+    if (!/(^|\.)salesforce\.com$|(^|\.)force\.com$|(^|\.)salesforce\.mil$/
+      .test(u.hostname)) return null;
+    return url;
+  } catch { return null; }
+}
+
 /** Argument arrays for every action OrgDesk can run. This is the allowlist. */
 export const commands = {
   version: () => ['--version'],
@@ -104,6 +151,12 @@ export const commands = {
     '--json',
   ],
   display: (target: string) => ['org', 'display', '--target-org', target, '--json'],
+  // Frontdoor URL for a path, without launching a browser. The URL in
+  // stdout is a live credential — main process opens it, never logs it.
+  openUrlOnly: (target: string, path: string) => [
+    'org', 'open', '--target-org', target, '--path', path,
+    '--url-only', '--json',
+  ],
   setDefault: (target: string, devHub: boolean) => [
     'config', 'set', '--global', '--json',
     `${devHub ? 'target-dev-hub' : 'target-org'}=${target}`,
