@@ -41,6 +41,33 @@ const TABS = [
 ] as const;
 type Tab = typeof TABS[number][0];
 
+
+/* Inline SVG icons — consistent 16px stroke style, no emoji in chrome */
+const ICON_PATHS: Record<string, React.ReactNode> = {
+  refresh: <><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></>,
+  plus: <path d="M12 5v14M5 12h14"/>,
+  trash: <><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/><path d="M10 11v6M14 11v6"/></>,
+  list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>,
+  download: <><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></>,
+  upload: <><path d="M12 15V4m0 0 4 4m-4-4L8 8"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></>,
+  gear: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></>,
+  heart: <path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8 3.8c0 5.7-8 10.7-8 10.7Z"/>,
+  search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></>,
+  moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/>,
+  sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M19.4 4.6l-1.8 1.8M6.4 17.6l-1.8 1.8"/></>,
+  external: <><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5.5"/></>,
+  cloud: <path d="M7 18.5h10a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.2 11 4 4 0 0 0 7 18.5Z"/>,
+};
+function Icon({ name, size = 16 }: { name: string; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden focusable="false">
+      {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
 function Spinner({ label }: { label?: string }) {
   return (
     <span className="spinner-wrap" role="status" aria-label={label ?? 'Loading'}>
@@ -54,7 +81,6 @@ export default function App() {
   const [status, setStatus] = useState<CliStatus | null>(null);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -156,12 +182,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [error]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return orgs;
-    return orgs.filter((o) =>
-      [o.alias, o.username, o.instanceUrl, o.kind].join(' ').toLowerCase().includes(q));
-  }, [orgs, search]);
+  const filtered = orgs;
 
   async function refreshStatuses() {
     setBusy('status');
@@ -203,7 +224,7 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark" aria-hidden>☁</div>
+          <div className="brand-mark" aria-hidden><Icon name="cloud" size={20} /></div>
           <div>
             <strong>OrgDesk</strong>
             <span>Salesforce CLI, with buttons</span>
@@ -214,39 +235,18 @@ export default function App() {
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
           >
-            {theme === 'dark' ? '☀' : '☾'}
+            {theme === 'dark' ? <Icon name="sun" /> : <Icon name="moon" />}
           </button>
         </div>
 
         <div className="sidebar-actions">
           <button className="primary" onClick={() => setShowAdd(true)}>
-            + Add org
+            <Icon name="plus" size={15} /> Add org
           </button>
           <button className="donate" onClick={() => setShowDonate(true)}
             title="Support this project">
-            <span aria-hidden>♥</span> Support
+            <Icon name="heart" size={15} /> Support
           </button>
-        </div>
-        <input
-          className="search" placeholder="Search orgs…" value={search}
-          onChange={(e) => setSearch(e.target.value)} aria-label="Search orgs"
-        />
-        <button
-          className="refresh-status" disabled={busy !== null}
-          onClick={() => void refreshStatuses()}
-          title="Check every org live — connected, session expired, or expired org"
-        >
-          {busy === 'status'
-            ? <Spinner label="Checking org statuses…" />
-            : '↻ Refresh org status'}
-        </button>
-
-        <div className="row sidebar-tools">
-          <button onClick={() => setShowScratch(true)} title="Create scratch org">+ Scratch</button>
-          <button onClick={() => setShowPalette(true)} title="Command palette (Ctrl/Cmd+K)">
-            ⌘K Search
-          </button>
-          <button onClick={() => setShowSettings(true)} title="Settings">⚙</button>
         </div>
 
         <nav className="org-list" aria-label="Authenticated orgs">
@@ -273,7 +273,7 @@ export default function App() {
                         {o.isDefault ? ' · default' : ''}
                         {o.isDefaultDevHub ? ' · Dev Hub' : ''}
                         {o.connectedStatus
-                          ? ` · ${o.connectedStatus === 'Connected' ? '● Connected' : `⚠ ${o.connectedStatus}`}`
+                          ? ` · ${o.connectedStatus}`
                           : ''}
                       </small>
                     </span>
@@ -286,7 +286,7 @@ export default function App() {
             <p className="muted pad">
               {orgs.length === 0
                 ? 'No orgs yet. Press “Add org” and sign in through your browser — no terminal needed.'
-                : 'No org matches that search.'}
+                : 'No orgs yet — add your first org.'}
             </p>
           )}
         </nav>
@@ -298,8 +298,8 @@ export default function App() {
             {status === null
               ? <Spinner label="Checking Salesforce CLI…" />
               : status.found
-                ? `● ${status.version ?? 'sf'}${status.mock ? ' (demo data)' : ''}`
-                : '● Salesforce CLI not found'}
+                ? `${status.version ?? 'sf'}${status.mock ? ' (demo data)' : ''}`
+                : 'Salesforce CLI not found'}
           </div>
           {!status?.found && status !== null && (
             <button
@@ -310,34 +310,50 @@ export default function App() {
               Install Salesforce CLI →
             </button>
           )}
-          <div className="row">
-            <button onClick={() => void refresh()} disabled={busy !== null}>
-              {busy === 'refresh' ? <Spinner label="Refreshing…" /> : '↻ Refresh'}
+        </footer>
+      </aside>
+
+      <main className="main">
+        <div className="utility-toolbar" role="toolbar" aria-label="App tools">
+          <button className="palette-search" onClick={() => setShowPalette(true)}
+            title="Command palette (Ctrl/Cmd+K)">
+            <Icon name="search" size={15} />
+            <span className="palette-search-text">Search or command</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <div className="utility-actions">
+            <button disabled={busy !== null} onClick={() => void refreshStatuses()}
+              title="Refresh org list and check every org live — connected, session expired, or expired org">
+              {busy === 'status'
+                ? <Spinner label="Checking…" />
+                : <><Icon name="refresh" size={15} /><span className="tb-label">Refresh status</span></>}
             </button>
-            <button onClick={() => setShowLogs((v) => !v)}>
-              Command log{logs.length ? ` (${logs.length})` : ''}
+            <button onClick={() => setShowScratch(true)} title="Create scratch org">
+              <Icon name="plus" size={15} /><span className="tb-label">Scratch org</span>
             </button>
-          </div>
-          <div className="row">
             <button disabled={busy !== null} title="Remove local sign-ins for expired scratch orgs"
               onClick={() => {
                 if (window.confirm('Clean expired scratch orgs?\n\nRemoves local sign-ins for non-active scratch orgs only.'))
                   void applyOrgList('clean', () => api.cleanScratch(),
                     'Expired scratch orgs cleaned.');
               }}>
-              Clean expired scratch
+              <Icon name="trash" size={15} /><span className="tb-label">Clean expired</span>
             </button>
-          </div>
-          <div className="row">
-            <button onClick={() => downloadText('orgdesk-connections.json',
+            <span className="utility-sep" aria-hidden />
+            <button onClick={() => setShowLogs((v) => !v)} title="Command log"
+              aria-pressed={showLogs}>
+              <Icon name="list" size={15} />
+              <span className="tb-label">Command log{logs.length ? ` (${logs.length})` : ''}</span>
+            </button>
+            <button title="Export connections (no tokens)" onClick={() => downloadText('orgdesk-connections.json',
               JSON.stringify(orgs.map((o) => ({
                 alias: o.alias, username: o.username,
                 loginUrl: o.loginUrl, kind: o.kind,
               })), null, 2), 'application/json')}>
-              Export connections
+              <Icon name="download" size={15} /><span className="tb-label">Export</span>
             </button>
-            <label className="file-button">
-              Import connections
+            <label className="file-button tb-file" title="Import connections">
+              <Icon name="upload" size={15} /><span className="tb-label">Import</span>
               <input type="file" accept=".json,application/json" hidden
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
@@ -349,11 +365,12 @@ export default function App() {
                   e.target.value = '';
                 }} />
             </label>
+            <span className="utility-sep" aria-hidden />
+            <button onClick={() => setShowSettings(true)} title="Settings" aria-label="Settings">
+              <Icon name="gear" size={16} />
+            </button>
           </div>
-        </footer>
-      </aside>
-
-      <main className="main">
+        </div>
         {update && (
           <div className="banner ok">
             OrgDesk {update.latest} is available (you have {update.current}).{' '}
@@ -393,7 +410,7 @@ export default function App() {
               password only on Salesforce's own login page — OrgDesk never sees
               or stores it.
             </p>
-            <button className="primary" onClick={() => setShowAdd(true)}>+ Add your first org</button>
+            <button className="primary" onClick={() => setShowAdd(true)}><Icon name="plus" size={15} /> Add your first org</button>
           </section>
         ) : (
           <>
@@ -415,7 +432,7 @@ export default function App() {
                   onClick={() => void act('open', () => api.openOrg(org.target),
                     `Opening ${org.target} in your browser…`)}
                 >
-                  Open org ↗
+                  Open org <Icon name="external" size={14} />
                 </button>
                 {!org.isDefault && (
                   <button disabled={busy !== null} onClick={() => void applyOrgList(
@@ -1327,7 +1344,7 @@ function DonateDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Support OrgDesk">
       <div className="dialog donate-dialog">
-        <div className="donate-heart" aria-hidden>♥</div>
+        <div className="donate-heart" aria-hidden><Icon name="heart" size={26} /></div>
         <h2>Support OrgDesk</h2>
         <p className="muted">
           OrgDesk is a free, open-source community project for the Salesforce

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 — 2026-12-24
+
+- macOS-grade UI polish: SF system typography, inline SVG icons
+  (no emoji/glyph buttons), translucent native toolbar with grouped
+  actions and macOS-style ⌘K search field, segmented-control tabs,
+  refined navy sidebar with pill selection, hairline cards/tables,
+  native traffic-light inset on Mac (hiddenInset title bar)
+- Utility buttons redesigned: sidebar is clean (orgs + CLI status only);
+  a slim toolbar above the org header holds ⌘K search, Refresh status,
+  Scratch org, Clean expired, Command log, Export/Import and Settings —
+  equal 32px SLDS buttons, icons-only on narrow windows. The duplicate
+  list-only Refresh merged into Refresh status
+
 ## 0.5.1 — 2026-12-24
 
 Responsive UI polish (same Salesforce Lightning theme):
