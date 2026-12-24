@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.1 — 2026-12-24
+
+Responsive UI polish (same Salesforce Lightning theme):
+
+- Active tab now scrolls into view in the 15-tab bar; fade edges on the
+  tab bar and org chips hint at more content; compact tab sizing on
+  small windows
+- Small-window sidebar fixed: Add org back at the top, footer buttons
+  wrap instead of clipping (no more horizontal overflow at 380px)
+- Tables, forms, dialogs, command palette and settings fit small
+  screens; verified every tab at 1440/1024/820/700/560/420/380px,
+  light and dark, with zero page overflow
+
 ## 0.5.0 — 2026-12-24
 
 Phase A + B feature expansion, same Salesforce SLDS look:

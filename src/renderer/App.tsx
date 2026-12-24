@@ -123,6 +123,12 @@ export default function App() {
     localStorage.setItem('orgdesk-command-bar', showCommandBar ? '1' : '0');
   }, [showCommandBar]);
   const visibleTabs = TABS.filter(([t]) => !hiddenTabs.includes(t));
+  // Keep the active tab visible in the scrolling tab bar (keyboard,
+  // palette and org switches can select a tab that's off-screen).
+  useEffect(() => {
+    document.querySelector('.tabs button.active')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [tab, org?.target]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
