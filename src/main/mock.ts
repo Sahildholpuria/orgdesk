@@ -185,3 +185,52 @@ export const mockCodeAnalyzer: CodeAnalyzerResult = {
     { rule: '@salesforce-ux/slds/no-hardcoded-values-slds2', engine: 'eslint', severity: 3, message: 'Hardcoded color value; use an SLDS styling hook', file: 'force-app/main/default/lwc/accountCard/accountCard.css', line: 5 },
   ],
 };
+
+export const mockLicenses = [
+  { Id: '100000000000001', Name: 'Salesforce', TotalLicenses: 25, UsedLicenses: 18, Status: 'Active' },
+  { Id: '100000000000002', Name: 'Salesforce Platform', TotalLicenses: 10, UsedLicenses: 4, Status: 'Active' },
+  { Id: '100000000000003', Name: 'Chatter Free', TotalLicenses: 5000, UsedLicenses: 12, Status: 'Active' },
+];
+export const mockDeployments: QR = {
+  totalSize: 3,
+  records: [
+    { Id: '0Af000000000001', Status: 'Succeeded', CreatedDate: '2026-12-24T08:30:00.000Z', CreatedById: '005000000000001', NumberComponentsTotal: 42, NumberComponentsDeployed: 42, NumberTestErrors: 0 },
+    { Id: '0Af000000000002', Status: 'InProgress', CreatedDate: '2026-12-24T10:05:00.000Z', CreatedById: '005000000000002', NumberComponentsTotal: 18, NumberComponentsDeployed: 11, NumberTestErrors: 0 },
+    { Id: '0Af000000000003', Status: 'Failed', CreatedDate: '2026-12-23T16:12:00.000Z', CreatedById: '005000000000001', NumberComponentsTotal: 9, NumberComponentsDeployed: 7, NumberTestErrors: 2 },
+  ],
+};
+export const mockPermSets: QR = {
+  totalSize: 2,
+  records: [
+    { Id: '0Pa000000000001', PermissionSet: { Name: 'Sales_Console_User', Label: 'Sales Console User' } },
+    { Id: '0Pa000000000002', PermissionSet: { Name: 'API_Enabled', Label: 'API Enabled' } },
+  ],
+};
+export const mockDevHubPackages: QR = {
+  totalSize: 2,
+  records: [
+    { Id: '0Ho000000000001', Name: 'OrgDesk Helper', NamespacePrefix: 'orgdesk', Description: 'Helper package' },
+    { Id: '0Ho000000000002', Name: 'Acme Utils', NamespacePrefix: null, Description: 'Shared utilities' },
+  ],
+};
+export const mockPackageVersions: QR = {
+  totalSize: 2,
+  records: [
+    { SubscriberPackageVersionId: '04t000000000001', Package2Name: 'OrgDesk Helper', Version: '1.2.0.1', IsReleased: true },
+    { SubscriberPackageVersionId: '04t000000000002', Package2Name: 'Acme Utils', Version: '0.9.0.3', IsReleased: false },
+  ],
+};
+
+export const mockHealth = [
+  { severity: 'medium' as const, title: 'Users with Modify/View All Data', detail: 'Permission sets grant Modify All Data or View All Data. Review who really needs it.', count: 3 },
+  { severity: 'low' as const, title: 'Active users not logged in for 90+ days', detail: 'Consider freezing or deactivating them to free licenses.', count: 3 },
+  { severity: 'low' as const, title: 'Failed async Apex jobs (last 7 days)', detail: 'Check the Jobs tab for the errors.', count: 2 },
+];
+export const mockCompare = {
+  onlyLocal: ['classes/NewHelper.cls'],
+  onlyOrg: ['classes/LegacyOnly.cls'],
+  different: [{
+    file: 'classes/AccountService.cls',
+    diff: '  … 10 unchanged line(s) …\n-     return [SELECT Id FROM Account];\n+     return [SELECT Id, Name FROM Account];',
+  }],
+};

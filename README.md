@@ -51,20 +51,23 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Org details** — instance URL, org ID, edition, login URL, and full `sf org display` output with tokens removed.
 - **Org limits** with usage bars (API requests, storage, async Apex…).
 - **Rename an alias** without touching your sign-in.
-- **SOQL query runner** with a results table and **CSV download**.
-- **Anonymous Apex runner**, with an extra confirmation on production orgs.
+- **SOQL query runner** — Tooling API toggle, recent/saved queries, result filter, CSV/Excel/JSON download, delete selected records, click an Id to view/edit the record.
+- **Anonymous Apex runner** — saved scripts, run selection, extra confirmation on production.
 - **Apex tests** — run all local tests or named classes, with code coverage and a pass/fail table.
-- **Debug logs** — list an org's logs and read them in the app.
-- **Deploy / Retrieve** — pick your Salesforce project folder, validate (dry run), deploy with a test level, or retrieve metadata. Production deploys ask first.
-- **Schema** — searchable list of every object in the org; click one to see its fields (type, required, references).
-- **Users** — read-only list with profile, role, active status and last login; search and active/inactive filter.
-- **Jobs** — scheduled jobs and recent async Apex jobs, with status and errors.
-- **Packages** — installed packages with namespace and version.
-- **Import & Export** — export an object's fields to CSV, or import a CSV with Bulk API upsert on an external ID field (confirmation first, extra warning on production).
+- **Debug logs** — list, read and delete logs; turn on logging for a user (TraceFlag).
+- **Deploy / Retrieve** — validate, deploy, retrieve, deployment status with cancel, and compare your project against the org.
+- **Schema** — searchable object list with fields, plus a draggable diagram (lookup lines, zoom, Mermaid/SVG export).
+- **Users** — list with search/filter; freeze/unfreeze, generate password (shown once), permission sets.
+- **Jobs** — scheduled + async jobs; abort, unschedule, auto-refresh.
+- **Packages** — installed packages, install by 04t ID, Dev Hub package/version lists.
+- **Import & Export** — export CSV/Excel/JSON, import CSV/Excel with Bulk upsert, and copy records between orgs (check counts first).
 - **GraphQL** — run GraphQL queries against the org and read pretty-printed JSON; mutations ask first.
-- **Sandboxes** — list a production org's sandboxes, create a new one (Developer / Developer Pro / Partial / Full), or delete one with a strong confirmation.
+- **Sandboxes** — list, create, clone, refresh (type-to-confirm) and delete sandboxes.
 - **Code Analyzer** — scan your local project with Salesforce Code Analyzer and see violations in a table; installs the plugin for you if it's missing.
-- **Backup** — one CSV per object (all fields, up to 2000 rows each) into a folder you choose, with optional metadata retrieve.
+- **Backup** — per-object or all-objects backup with manifest, history, restore, and a daily/weekly schedule while the app is open.
+- **Scratch orgs** — create from your Dev Hub, delete, clean expired sign-ins.
+- **Overview insights** — licenses, inactive users, and a health check (powerful users, limits, failed jobs, coverage).
+- **Command palette** (Ctrl/Cmd+K), tab shortcuts (Ctrl/Cmd+1–9,0), settings to hide tabs, connections export/import (no tokens), and an update check on startup.
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
 - **Toast messages** that dismiss themselves, and the Salesforce SLDS spinner wherever something is loading.
 - **Light / Dark mode** — one tap on the ☾/☀ icon at the top of the sidebar; remembered between launches.
@@ -129,6 +132,11 @@ Nowhere in OrgDesk. It reads them from the Salesforce CLI (`sf org list`) every 
 | Sandboxes | `sf data query --use-tooling-api … FROM SandboxInfo` · `sf org create sandbox --name QADev --license-type Developer --target-org Prod --async --json` · `sf org delete sandbox --target-org QA-Dev --no-prompt --json` |
 | Code Analyzer | `sf code-analyzer run --target force-app --output-file <results.json>` |
 | Backup | `sf data query … "SELECT FIELDS(ALL) FROM Account LIMIT 2000"` → CSV per object |
+| Scratch orgs | `sf org create scratch --target-dev-hub Prod --edition developer --duration-days 7 --alias feat --json` · `sf org delete scratch` · `sf org list --clean --no-prompt` |
+| Copy records | `sf data query` (source) → `sf data import bulk` / `sf data upsert bulk --external-id Id` (target) |
+| Users actions | `sf data update record --sobject UserLogin` (freeze) · `sf org generate password --on-behalf-of …` · PermissionSetAssignment create/delete |
+| Jobs | `System.abortJob('<id>')` via `sf apex run` |
+| Deploy status | Tooling `DeployRequest` query · `sf project deploy cancel --job-id …` |
 
 ## Run from source
 

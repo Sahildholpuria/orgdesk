@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
-  commands, isProduction, previewCommand, recordsToCsv, validateAlias,
-  validateApiName, validateInstanceUrl, validateSandboxName,
+  buildMermaid, commands, isProduction, parseFromObject, previewCommand,
+  recordsToCsv, validateAlias, validateApiName, validateInstanceUrl,
+  validateSandboxName,
 } from '../shared/sfCore';
 import type {
-  ActionResult, ApexTestResult, BackupResult, CliStatus, CodeAnalyzerResult,
-  CommandLogEntry, DebugLog, InstalledPackage, JobsResult, LoginKind,
-  Org, OrgLimit, QueryResult, SandboxLicenseType, SchemaObject, TestLevel,
+  ActionResult, ApexTestResult, BackupHistoryEntry, BackupResult, CliStatus,
+  CodeAnalyzerResult, CommandLogEntry, CompareResult, CopyCheck, DebugLog,
+  HealthFinding, InstalledPackage, JobsResult, LoginKind, Org, OrgInsights,
+  OrgLimit, QueryResult, RecordDetail, SandboxLicenseType, SchemaObject,
+  ScratchEdition, TestLevel, UpdateInfo,
 } from '../shared/types';
 import { fallbackApi } from './fallbackApi';
 
@@ -27,6 +31,16 @@ const ORG_SECTIONS: { kind: Org['kind']; title: string; match: (o: Org) => boole
   { kind: 'other', title: 'Other orgs', match: (o) => o.kind === 'other' },
 ];
 
+const TABS = [
+  ['overview', 'Overview'], ['schema', 'Schema'], ['soql', 'SOQL query'],
+  ['graphql', 'GraphQL'], ['import', 'Import & Export'], ['users', 'Users'],
+  ['jobs', 'Jobs'], ['packages', 'Packages'], ['sandboxes', 'Sandboxes'],
+  ['apex', 'Anonymous Apex'], ['tests', 'Apex tests'], ['logs', 'Debug logs'],
+  ['deploy', 'Deploy / Retrieve'], ['analyzer', 'Code Analyzer'],
+  ['backup', 'Backup'],
+] as const;
+type Tab = typeof TABS[number][0];
+
 function Spinner({ label }: { label?: string }) {
   return (
     <span className="spinner-wrap" role="status" aria-label={label ?? 'Loading'}>
@@ -41,10 +55,7 @@ export default function App() {
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<
-    'overview' | 'schema' | 'soql' | 'graphql' | 'import' | 'users' | 'jobs' |
-    'packages' | 'sandboxes' | 'apex' | 'tests' | 'logs' | 'deploy' |
-    'analyzer' | 'backup'>('overview');
+  const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,6 +63,18 @@ export default function App() {
   const [showLogs, setShowLogs] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showDonate, setShowDonate] = useState(false);
+  const [showScratch, setShowScratch] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [hiddenTabs, setHiddenTabs] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('orgdesk-hidden-tabs') ?? '[]'); }
+    catch { return []; }
+  });
+  const [showCommandBar, setShowCommandBar] = useState(
+    () => localStorage.getItem('orgdesk-command-bar') === '1');
+  const [importedOrgs, setImportedOrgs] = useState<
+    { alias?: string; username?: string; loginUrl?: string; kind?: string }[] | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('orgdesk-theme');
     if (saved === 'light' || saved === 'dark') return saved;
@@ -92,6 +115,28 @@ export default function App() {
   }, [record]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void api.checkUpdate().then(setUpdate).catch(() => undefined); }, []);
+  useEffect(() => {
+    localStorage.setItem('orgdesk-hidden-tabs', JSON.stringify(hiddenTabs));
+  }, [hiddenTabs]);
+  useEffect(() => {
+    localStorage.setItem('orgdesk-command-bar', showCommandBar ? '1' : '0');
+  }, [showCommandBar]);
+  const visibleTabs = TABS.filter(([t]) => !hiddenTabs.includes(t));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault(); setShowPalette((v) => !v); return;
+      }
+      const n = e.key === '0' ? 10 : parseInt(e.key, 10);
+      if (n >= 1 && n <= 10 && visibleTabs[n - 1]) {
+        e.preventDefault(); setTab(visibleTabs[n - 1][0]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visibleTabs]);
   useEffect(() => { setDetails(null); }, [org?.target]);
   // Toasts vanish on their own: success after 2s, errors after 6s.
   useEffect(() => {
@@ -190,6 +235,14 @@ export default function App() {
             : '↻ Refresh org status'}
         </button>
 
+        <div className="row sidebar-tools">
+          <button onClick={() => setShowScratch(true)} title="Create scratch org">+ Scratch</button>
+          <button onClick={() => setShowPalette(true)} title="Command palette (Ctrl/Cmd+K)">
+            ⌘K Search
+          </button>
+          <button onClick={() => setShowSettings(true)} title="Settings">⚙</button>
+        </div>
+
         <nav className="org-list" aria-label="Authenticated orgs">
           {ORG_SECTIONS.map((section) => {
             const inSection = filtered.filter(section.match);
@@ -259,10 +312,69 @@ export default function App() {
               Command log{logs.length ? ` (${logs.length})` : ''}
             </button>
           </div>
+          <div className="row">
+            <button disabled={busy !== null} title="Remove local sign-ins for expired scratch orgs"
+              onClick={() => {
+                if (window.confirm('Clean expired scratch orgs?\n\nRemoves local sign-ins for non-active scratch orgs only.'))
+                  void applyOrgList('clean', () => api.cleanScratch(),
+                    'Expired scratch orgs cleaned.');
+              }}>
+              Clean expired scratch
+            </button>
+          </div>
+          <div className="row">
+            <button onClick={() => downloadText('orgdesk-connections.json',
+              JSON.stringify(orgs.map((o) => ({
+                alias: o.alias, username: o.username,
+                loginUrl: o.loginUrl, kind: o.kind,
+              })), null, 2), 'application/json')}>
+              Export connections
+            </button>
+            <label className="file-button">
+              Import connections
+              <input type="file" accept=".json,application/json" hidden
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const parsed = JSON.parse(await file.text());
+                    if (Array.isArray(parsed)) setImportedOrgs(parsed);
+                  } catch { setError('That connections file could not be read.'); }
+                  e.target.value = '';
+                }} />
+            </label>
+          </div>
         </footer>
       </aside>
 
       <main className="main">
+        {update && (
+          <div className="banner ok">
+            OrgDesk {update.latest} is available (you have {update.current}).{' '}
+            <button className="link" onClick={() => void api.openExternal(update.url)}>
+              View release →
+            </button>
+          </div>
+        )}
+        {importedOrgs && (
+          <section className="card">
+            <div className="row">
+              <h3>Imported connections</h3>
+              <button onClick={() => setImportedOrgs(null)}>Dismiss</button>
+            </div>
+            <p className="muted small">
+              No tokens are imported — sign in to each org through the browser.
+            </p>
+            {importedOrgs.map((o, i) => (
+              <div key={i} className="row">
+                <span><strong>{o.alias ?? o.username ?? 'Org'}</strong>
+                  <span className="muted"> {o.username ?? ''} {o.kind ? `· ${o.kind}` : ''}</span>
+                </span>
+                <button onClick={() => setShowAdd(true)}>Add / sign in</button>
+              </div>
+            ))}
+          </section>
+        )}
         {error && <div className="banner error" role="alert">{error}</div>}
         {notice && <div className="banner ok">{notice}</div>}
 
@@ -313,6 +425,18 @@ export default function App() {
                     Set as Dev Hub
                   </button>
                 )}
+                {org.kind === 'scratch' && (
+                  <button className="danger" disabled={busy !== null}
+                    onClick={() => {
+                      if (window.confirm(
+                        `Delete scratch org ${org.target}?\n\nThis deletes the org itself, not just the sign-in.`))
+                        void applyOrgList('delete-scratch',
+                          () => api.deleteScratch(org.target),
+                          `Scratch org ${org.target} deleted.`);
+                    }}>
+                    Delete scratch org
+                  </button>
+                )}
                 <button
                   className="danger" disabled={busy !== null}
                   onClick={() => {
@@ -331,23 +455,7 @@ export default function App() {
             </header>
 
             <div className="tabs" role="tablist">
-              {([
-                ['overview', 'Overview'],
-                ['schema', 'Schema'],
-                ['soql', 'SOQL query'],
-                ['graphql', 'GraphQL'],
-                ['import', 'Import & Export'],
-                ['users', 'Users'],
-                ['jobs', 'Jobs'],
-                ['packages', 'Packages'],
-                ['sandboxes', 'Sandboxes'],
-                ['apex', 'Anonymous Apex'],
-                ['tests', 'Apex tests'],
-                ['logs', 'Debug logs'],
-                ['deploy', 'Deploy / Retrieve'],
-                ['analyzer', 'Code Analyzer'],
-                ['backup', 'Backup'],
-              ] as const).map(([t, label]) => (
+              {visibleTabs.map(([t, label]) => (
                 <button key={t} role="tab" aria-selected={tab === t}
                   className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
                   {label}
@@ -373,6 +481,8 @@ export default function App() {
                 <p className="muted small">
                   Access tokens are removed by OrgDesk before details are shown.
                 </p>
+                <InsightsPanel org={org} act={act} />
+                <HealthPanel org={org} act={act} />
                 <LimitsPanel org={org} act={act} />
                 <RenameAlias org={org} busy={busy !== null} onRename={async (alias) => {
                   const data = await act('rename',
@@ -386,7 +496,7 @@ export default function App() {
             {tab === 'schema' && <SchemaPanel key={org.target} org={org} act={act} />}
             {tab === 'soql' && <SoqlPanel org={org} act={act} />}
             {tab === 'graphql' && <GraphqlPanel org={org} act={act} />}
-            {tab === 'import' && <ImportExportPanel org={org} act={act} />}
+            {tab === 'import' && <ImportExportPanel org={org} orgs={orgs} act={act} />}
             {tab === 'users' && <UsersPanel key={org.target} org={org} act={act} />}
             {tab === 'jobs' && <JobsPanel key={org.target} org={org} act={act} />}
             {tab === 'packages' && <PackagesPanel key={org.target} org={org} act={act} />}
@@ -426,6 +536,41 @@ export default function App() {
 
       {showDonate && <DonateDialog onClose={() => setShowDonate(false)} />}
 
+      {showCommandBar && logs[0] && (
+        <div className="command-bar" title={logs[0].command}>
+          <span className={logs[0].ok ? 'ok-text' : 'bad-text'}>
+            {logs[0].ok ? '✓' : '✗'}
+          </span> <code>{logs[0].command}</code>
+        </div>
+      )}
+      {showScratch && (
+        <ScratchDialog orgs={orgs} selected={org}
+          onClose={() => setShowScratch(false)}
+          onDone={(data) => {
+            setOrgs(data); setShowScratch(false);
+            setNotice('Scratch org created.');
+          }}
+          record={record} />
+      )}
+      {showPalette && (
+        <CommandPalette orgs={orgs} tabs={visibleTabs}
+          onClose={() => setShowPalette(false)}
+          onTab={(t) => { setTab(t); setShowPalette(false); }}
+          onOrg={(target) => { setSelected(target); setShowPalette(false); }}
+          onAction={(action) => {
+            setShowPalette(false);
+            if (action === 'add') setShowAdd(true);
+            if (action === 'scratch') setShowScratch(true);
+            if (action === 'refresh-status') void refreshStatuses();
+            if (action === 'open' && org)
+              void act('open', () => api.openOrg(org.target));
+          }} />
+      )}
+      {showSettings && (
+        <SettingsDialog hiddenTabs={hiddenTabs} setHiddenTabs={setHiddenTabs}
+          showCommandBar={showCommandBar} setShowCommandBar={setShowCommandBar}
+          onClose={() => setShowSettings(false)} />
+      )}
       {showAdd && (
         <AddOrgDialog
           onClose={() => setShowAdd(false)}
@@ -572,44 +717,215 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
   const [soql, setSoql] = useState('SELECT Id, Name FROM Account LIMIT 20');
   const [result, setResult] = useState<QueryResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [tooling, setTooling] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [copied, setCopied] = useState(false);
+  const [recent, setRecent] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('orgdesk-recent-soql') ?? '[]'); }
+    catch { return []; }
+  });
+  const [recordView, setRecordView] = useState<RecordDetail | null>(null);
   const columns = result?.records[0] ? Object.keys(result.records[0]) : [];
+  const shown = (result?.records ?? []).filter((r) =>
+    JSON.stringify(r).toLowerCase().includes(filter.trim().toLowerCase()));
+  const objectName = parseFromObject(soql);
+  const hasId = columns.includes('Id');
+
+  async function run() {
+    setRunning(true);
+    const data = await act('query', () => api.query(org.target, soql.trim(), tooling));
+    setRunning(false);
+    if (data) {
+      setResult(data); setSelectedIds(new Set());
+      const next = [soql.trim(), ...recent.filter((q) => q !== soql.trim())].slice(0, 10);
+      setRecent(next);
+      localStorage.setItem('orgdesk-recent-soql', JSON.stringify(next));
+    }
+  }
 
   return (
     <section className="card">
       <label htmlFor="soql">SOQL against {org.target}</label>
-      <textarea id="soql" rows={4} value={soql} onChange={(e) => setSoql(e.target.value)} />
+      <CodeEditor id="soql" rows={4} value={soql} onChange={setSoql} />
       <div className="row">
-        <button className="primary" disabled={running || !soql.trim()} onClick={async () => {
-          setRunning(true);
-          const data = await act('query', () => api.query(org.target, soql.trim()));
-          setRunning(false);
-          if (data) setResult(data);
-        }}>
+        <button className="primary" disabled={running || !soql.trim()}
+          onClick={() => void run()}>
           {running ? <Spinner label="Running…" /> : 'Run query'}
         </button>
+        <label className="check">
+          <input type="checkbox" checked={tooling}
+            onChange={(e) => setTooling(e.target.checked)} />
+          Tooling API
+        </label>
+        <select aria-label="Recent queries" value=""
+          onChange={(e) => { if (e.target.value) setSoql(e.target.value); }}>
+          <option value="">Recent queries…</option>
+          {recent.map((q) => (
+            <option key={q} value={q}>{q.length > 60 ? `${q.slice(0, 60)}…` : q}</option>
+          ))}
+        </select>
         {result && <span className="muted">{result.totalSize} record(s)</span>}
-        {result && result.records.length > 0 && (
-          <button onClick={() => downloadCsv(org.target, result)}>Download CSV</button>
-        )}
       </div>
+      <SavedBar storageKey="orgdesk-saved-soql" current={soql}
+        onLoad={setSoql} label="queries" />
       {result && result.records.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead><tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-            <tbody>
-              {result.records.map((rec, i) => (
-                <tr key={i}>
-                  {columns.map((c) => (
-                    <td key={c}>{typeof rec[c] === 'object' ? JSON.stringify(rec[c]) : String(rec[c] ?? '')}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="row">
+            <input placeholder="Filter results…" value={filter}
+              onChange={(e) => setFilter(e.target.value)} aria-label="Filter results" />
+            <button onClick={() => downloadCsv(org.target,
+              { totalSize: shown.length, records: shown })}>Download CSV</button>
+            <button onClick={() => downloadExcel(shown,
+              `orgdesk-${org.target}-query.xlsx`)}>Save as Excel</button>
+            <button onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(JSON.stringify(shown, null, 2));
+                setCopied(true);
+              } catch { setCopied(false); }
+            }}>{copied ? 'Copied ✓' : 'Copy JSON'}</button>
+            {hasId && objectName && (
+              <button className="danger" disabled={running || !selectedIds.size}
+                onClick={async () => {
+                  if (!window.confirm(
+                    `Delete ${selectedIds.size} ${objectName} record(s) from ${org.target}` +
+                    `${isProduction(org) ? ' — this is a PRODUCTION org' : ''}?\n\n` +
+                    'Deleted records go to the Recycle Bin.')) return;
+                  setRunning(true);
+                  const data = await act('delete-records',
+                    () => api.deleteRecords(org.target, objectName, [...selectedIds]),
+                    `Deleted ${selectedIds.size} record(s).`);
+                  setRunning(false);
+                  if (data) void run();
+                }}>
+                Delete selected ({selectedIds.size})
+              </button>
+            )}
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr>
+                {hasId && <th aria-label="Select" />}
+                {columns.map((c) => <th key={c}>{c}</th>)}
+              </tr></thead>
+              <tbody>
+                {shown.map((rec, i) => (
+                  <tr key={i}>
+                    {hasId && (
+                      <td>
+                        <input type="checkbox" aria-label={`Select ${String(rec.Id)}`}
+                          checked={selectedIds.has(String(rec.Id))}
+                          onChange={(e) => {
+                            const next = new Set(selectedIds);
+                            if (e.target.checked) next.add(String(rec.Id));
+                            else next.delete(String(rec.Id));
+                            setSelectedIds(next);
+                          }} />
+                      </td>
+                    )}
+                    {columns.map((c) => (
+                      <td key={c}>
+                        {c === 'Id' && objectName ? (
+                          <button className="link" title="View record"
+                            onClick={async () => {
+                              const data = await act('record',
+                                () => api.getRecord(org.target, objectName, String(rec.Id)));
+                              if (data) setRecordView(data);
+                            }}>
+                            {String(rec[c] ?? '')}
+                          </button>
+                        ) : typeof rec[c] === 'object'
+                          ? JSON.stringify(rec[c]) : String(rec[c] ?? '')}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {result && result.records.length === 0 && <p className="muted">No records returned.</p>}
+      {recordView && (
+        <RecordViewer org={org} act={act} detail={recordView}
+          onClose={() => setRecordView(null)} />
+      )}
     </section>
+  );
+}
+
+function RecordViewer({ org, act, detail, onClose }: {
+  org: Org; act: Act; detail: RecordDetail; onClose: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [running, setRunning] = useState(false);
+  const changes = Object.entries(draft).filter(
+    ([f, v]) => v !== String(detail.record[f] ?? ''));
+  return (
+    <div className="subpanel record-viewer">
+      <div className="row">
+        <h3>{detail.objectName} · {String(detail.record.Id ?? '')}</h3>
+        {!editing && (
+          <button disabled={!detail.editableFields.length}
+            title={detail.editableFields.length ? '' : 'No editable fields'}
+            onClick={() => {
+              const d: Record<string, string> = {};
+              for (const f of detail.editableFields)
+                d[f] = detail.record[f] === null || detail.record[f] === undefined
+                  ? '' : String(detail.record[f]);
+              setDraft(d); setEditing(true);
+            }}>
+            Edit
+          </button>
+        )}
+        <button onClick={onClose}>Close</button>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <tbody>
+            {Object.entries(detail.record).map(([field, value]) => (
+              <tr key={field}>
+                <td><code>{field}</code></td>
+                <td>
+                  {editing && detail.editableFields.includes(field) ? (
+                    <input value={draft[field] ?? ''} aria-label={field}
+                      onChange={(e) => setDraft({ ...draft, [field]: e.target.value })} />
+                  ) : value !== null && typeof value === 'object'
+                    ? JSON.stringify(value) : String(value ?? '')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editing && (
+        <>
+          {changes.length > 0 && (
+            <pre className="output">{changes.map(([f, v]) =>
+              `${f}: ${String(detail.record[f] ?? '')} → ${v}`).join('\n')}</pre>
+          )}
+          <div className="row">
+            <button className="primary" disabled={running || !changes.length}
+              onClick={async () => {
+                if (!window.confirm(
+                  `Save ${changes.length} change(s) to this ${detail.objectName} ` +
+                  `in ${org.target}${isProduction(org) ? ' (PRODUCTION)' : ''}?`)) return;
+                setRunning(true);
+                const data = await act('update-record',
+                  () => api.updateRecordFields(org.target, detail.objectName,
+                    String(detail.record.Id), Object.fromEntries(changes)),
+                  'Record updated.');
+                setRunning(false);
+                if (data) { setEditing(false); onClose(); }
+              }}>
+              {running ? <Spinner label="Saving…" /> : 'Save changes'}
+            </button>
+            <button onClick={() => setEditing(false)}>Cancel edit</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -617,7 +933,21 @@ function ApexPanel({ org, act }: { org: Org; act: Act }) {
   const [code, setCode] = useState("System.debug('Hello from OrgDesk');");
   const [output, setOutput] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
-
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const selection = () => {
+    const el = editorRef.current;
+    if (!el || el.selectionStart === el.selectionEnd) return '';
+    return code.slice(el.selectionStart, el.selectionEnd);
+  };
+  const [hasSelection, setHasSelection] = useState(false);
+  async function run(toRun: string) {
+    if (isProduction(org) && !window.confirm(
+      `Run this Apex in production org ${org.target}?`)) return;
+    setRunning(true);
+    const data = await act('apex', () => api.runApex(org.target, toRun));
+    setRunning(false);
+    if (data) setOutput(JSON.stringify(data, null, 2));
+  }
   return (
     <section className="card">
       <label htmlFor="apex">Anonymous Apex against {org.target}</label>
@@ -626,17 +956,23 @@ function ApexPanel({ org, act }: { org: Org; act: Act }) {
           This is a production org. Apex you run here executes for real — double-check it.
         </div>
       )}
-      <textarea id="apex" rows={8} value={code} onChange={(e) => setCode(e.target.value)} />
-      <button className="primary" disabled={running || !code.trim()} onClick={async () => {
-        if (isProduction(org) && !window.confirm(
-          `Run this Apex in production org ${org.target}?`)) return;
-        setRunning(true);
-        const data = await act('apex', () => api.runApex(org.target, code));
-        setRunning(false);
-        if (data) setOutput(JSON.stringify(data, null, 2));
-      }}>
-        {running ? <Spinner label="Running…" /> : 'Run Apex'}
-      </button>
+      <div onSelect={() => setHasSelection(Boolean(selection()))}>
+        <CodeEditor id="apex" rows={8} value={code} onChange={setCode}
+          textareaRef={editorRef} />
+      </div>
+      <SavedBar storageKey="orgdesk-saved-apex" current={code}
+        onLoad={setCode} label="scripts" />
+      <div className="row">
+        <button className="primary" disabled={running || !code.trim()}
+          onClick={() => void run(code)}>
+          {running ? <Spinner label="Running…" /> : 'Run Apex'}
+        </button>
+        <button disabled={running || !hasSelection}
+          title={hasSelection ? '' : 'Select some code first'}
+          onClick={() => void run(selection())}>
+          Run selection
+        </button>
+      </div>
       {output && <pre className="output">{output}</pre>}
     </section>
   );
@@ -775,29 +1111,103 @@ function LogsPanel({ org, act }: { org: Org; act: Act }) {
   const [logs, setLogs] = useState<DebugLog[] | null>(null);
   const [body, setBody] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [traceUserId, setTraceUserId] = useState('current');
+  const [traceMinutes, setTraceMinutes] = useState(30);
+  const load = useCallback(async () => {
+    setRunning(true);
+    const data = await act('logs', () => api.listLogs(org.target));
+    setRunning(false);
+    if (data) { setLogs(data); setBody(null); setSelectedIds(new Set()); }
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function deleteSelected(ids: string[]) {
+    if (!window.confirm(
+      `Delete ${ids.length} debug log(s) from ${org.target}` +
+      `${isProduction(org) ? ' (PRODUCTION)' : ''}?`)) return;
+    setRunning(true);
+    const data = await act('delete-logs', () => api.deleteLogs(org.target, ids),
+      `Deleted ${ids.length} log(s).`);
+    setRunning(false);
+    if (data) void load();
+  }
   return (
     <section className="card">
       <div className="row">
         <h3>Debug logs in {org.target}</h3>
-        <button className="primary" disabled={running} onClick={async () => {
-          setRunning(true);
-          const data = await act('logs', () => api.listLogs(org.target));
-          setRunning(false);
-          if (data) { setLogs(data); setBody(null); }
-        }}>
+        <button className="primary" disabled={running} onClick={() => void load()}>
           {running ? <Spinner label="Loading…" /> : logs ? 'Refresh logs' : 'Load debug logs'}
         </button>
+        {logs && logs.length > 0 && (
+          <>
+            <button className="danger" disabled={running || !selectedIds.size}
+              onClick={() => void deleteSelected([...selectedIds])}>
+              Delete selected ({selectedIds.size})
+            </button>
+            <button className="danger" disabled={running}
+              onClick={() => void deleteSelected(logs.map((l) => l.id))}>
+              Delete all shown
+            </button>
+          </>
+        )}
+      </div>
+      <div className="subpanel">
+        <h3>Turn on logging</h3>
+        <div className="row">
+          <select aria-label="User to trace" value={traceUserId === 'current' ? 'current' : 'other'}
+            onChange={(e) => setTraceUserId(e.target.value === 'current' ? 'current' : '')}>
+            <option value="current">Current user (me)</option>
+            <option value="other">Another user (enter Id)</option>
+          </select>
+          {traceUserId !== 'current' && (
+            <input placeholder="User Id (005…)" value={traceUserId}
+              onChange={(e) => setTraceUserId(e.target.value)} aria-label="User Id" />
+          )}
+          <select aria-label="Logging duration" value={traceMinutes}
+            onChange={(e) => setTraceMinutes(Number(e.target.value))}>
+            <option value={30}>30 minutes</option>
+            <option value={120}>2 hours</option>
+            <option value={1440}>24 hours</option>
+          </select>
+          <button className="primary" disabled={running || !traceUserId.trim()}
+            onClick={async () => {
+              setRunning(true);
+              const data = await act('enable-logging',
+                () => api.enableLogging(org.target, traceUserId.trim(), traceMinutes),
+                'Debug logging turned on.');
+              setRunning(false);
+              if (data) void load();
+            }}>
+            Turn on logging
+          </button>
+        </div>
+        <p className="muted small">
+          Creates a TraceFlag (USER_DEBUG). Needs a DebugLevel in the org —
+          opening Developer Console once creates one.
+        </p>
       </div>
       {logs && logs.length === 0 && (
-        <p className="muted">No debug logs found. Logs appear after Apex runs with a debug level set for your user.</p>
+        <p className="muted">No debug logs found. Turn on logging above, run some Apex, then refresh.</p>
       )}
       {logs && logs.length > 0 && (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Started</th><th>Operation</th><th>Status</th><th>Size</th><th /></tr></thead>
+            <thead><tr>
+              <th aria-label="Select" /><th>Started</th><th>Operation</th>
+              <th>Status</th><th>Size</th><th />
+            </tr></thead>
             <tbody>
               {logs.map((log) => (
                 <tr key={log.id}>
+                  <td>
+                    <input type="checkbox" aria-label={`Select log ${log.id}`}
+                      checked={selectedIds.has(log.id)}
+                      onChange={(e) => {
+                        const next = new Set(selectedIds);
+                        if (e.target.checked) next.add(log.id);
+                        else next.delete(log.id);
+                        setSelectedIds(next);
+                      }} />
+                  </td>
                   <td>{log.startTime ?? log.id}</td>
                   <td>{log.operation ?? ''}</td>
                   <td>{log.status ?? ''}</td>
@@ -895,6 +1305,9 @@ function DeployPanel({ org, act }: { org: Org; act: Act }) {
         your project folder. Exact commands are in the command log.
       </p>
       {result && <pre className="output">{JSON.stringify(result, null, 2)}</pre>}
+      <DeploymentsSection org={org} act={act} />
+      <CompareSection org={org} act={act} projectDir={projectDir}
+        sourceDir={sourceDir} metadata={metadata} />
     </section>
   );
 }
@@ -977,6 +1390,9 @@ function SchemaPanel({ org, act }: { org: Org; act: Act }) {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<SchemaObject | null>(null);
   const [running, setRunning] = useState(false);
+  const [view, setView] = useState<'fields' | 'diagram'>('fields');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [diagram, setDiagram] = useState<SchemaObject[]>([]);
   const load = useCallback(async () => {
     setRunning(true);
     const data = await act('objects', () => api.listObjects(org.target));
@@ -994,24 +1410,68 @@ function SchemaPanel({ org, act }: { org: Org; act: Act }) {
           {running ? <Spinner label="Loading…" /> : 'Refresh objects'}
         </button>
         {objects && <span className="muted">{objects.length} object(s)</span>}
+        <div className="segmented" role="tablist" aria-label="Schema view">
+          <button className={view === 'fields' ? 'active' : ''}
+            onClick={() => setView('fields')}>Fields</button>
+          <button className={view === 'diagram' ? 'active' : ''}
+            onClick={() => setView('diagram')}>Diagram</button>
+        </div>
       </div>
       <input placeholder="Search objects… e.g. Account" value={search}
         onChange={(e) => setSearch(e.target.value)} aria-label="Search objects" />
+      {view === 'diagram' && (
+        <p className="muted small">
+          Tick objects below, then Draw diagram. Lines are lookup /
+          master-detail fields between the ticked objects.
+        </p>
+      )}
       <div className="object-list" role="listbox" aria-label="Objects">
         {shown.slice(0, 200).map((name) => (
-          <button key={name} className={selected?.name === name ? 'active' : ''}
-            disabled={running} onClick={async () => {
-              setRunning(true);
-              const data = await act('describe', () => api.describeObject(org.target, name));
-              setRunning(false);
-              if (data) setSelected(data);
-            }}>
-            {name}
-          </button>
+          <span key={name} className="object-chip">
+            {view === 'diagram' && (
+              <input type="checkbox" aria-label={`Include ${name} in diagram`}
+                checked={checked.has(name)}
+                onChange={(e) => {
+                  const next = new Set(checked);
+                  if (e.target.checked) next.add(name); else next.delete(name);
+                  setChecked(next);
+                }} />
+            )}
+            <button className={selected?.name === name ? 'active' : ''}
+              disabled={running} onClick={async () => {
+                setRunning(true);
+                const data = await act('describe', () => api.describeObject(org.target, name));
+                setRunning(false);
+                if (data) setSelected(data);
+              }}>
+              {name}
+            </button>
+          </span>
         ))}
         {objects && shown.length === 0 && <p className="muted pad">No object matches.</p>}
       </div>
-      {selected && (
+      {view === 'diagram' && (
+        <>
+          <div className="row">
+            <button className="primary" disabled={running || checked.size < 1}
+              onClick={async () => {
+                setRunning(true);
+                const described: SchemaObject[] = [];
+                for (const name of [...checked].slice(0, 12)) {
+                  const data = await act('describe',
+                    () => api.describeObject(org.target, name));
+                  if (data) described.push(data);
+                }
+                setRunning(false);
+                setDiagram(described);
+              }}>
+              {running ? <Spinner label="Describing…" /> : `Draw diagram (${checked.size} ticked, max 12)`}
+            </button>
+          </div>
+          {diagram.length > 0 && <SchemaDiagram objects={diagram} />}
+        </>
+      )}
+      {view === 'fields' && selected && (
         <>
           <h3>{selected.name}{selected.label ? ` — ${selected.label}` : ''}
             <span className="muted small"> · {selected.fields.length} field(s)</span>
@@ -1038,11 +1498,130 @@ function SchemaPanel({ org, act }: { org: Org; act: Act }) {
   );
 }
 
+function SchemaDiagram({ objects }: { objects: SchemaObject[] }) {
+  const CARD_W = 210;
+  const [zoom, setZoom] = useState(1);
+  const [copied, setCopied] = useState(false);
+  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>(
+    () => Object.fromEntries(objects.map((o, i) => [
+      o.name, { x: 20 + (i % 3) * (CARD_W + 50), y: 20 + Math.floor(i / 3) * 240 },
+    ])));
+  useEffect(() => {
+    setPositions(Object.fromEntries(objects.map((o, i) => [
+      o.name, { x: 20 + (i % 3) * (CARD_W + 50), y: 20 + Math.floor(i / 3) * 240 },
+    ])));
+  }, [objects]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ name: string; dx: number; dy: number } | null>(null);
+  const names = new Set(objects.map((o) => o.name));
+  const links: { from: string; to: string; field: string }[] = [];
+  for (const obj of objects)
+    for (const f of obj.fields)
+      for (const ref of (f.referenceTo ?? '').split(',').map((x) => x.trim()))
+        if (ref && names.has(ref) && ref !== obj.name)
+          links.push({ from: ref, to: obj.name, field: f.name });
+  const height = Math.max(300,
+    ...objects.map((o) => (positions[o.name]?.y ?? 0) + 230));
+  const width = Math.max(700,
+    ...objects.map((o) => (positions[o.name]?.x ?? 0) + CARD_W + 30));
+  return (
+    <div className="subpanel">
+      <div className="row">
+        <button onClick={() => setZoom((z) => Math.min(2, z + 0.2))}>Zoom +</button>
+        <button onClick={() => setZoom((z) => Math.max(0.4, z - 0.2))}>Zoom −</button>
+        <span className="muted small">{Math.round(zoom * 100)}% · drag cards to arrange</span>
+        <button onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(buildMermaid(objects));
+            setCopied(true);
+          } catch { setCopied(false); }
+        }}>{copied ? 'Copied ✓' : 'Copy Mermaid'}</button>
+        <button onClick={() => {
+          if (svgRef.current)
+            downloadText('orgdesk-schema.svg',
+              new XMLSerializer().serializeToString(svgRef.current), 'image/svg+xml');
+        }}>Download SVG</button>
+      </div>
+      <div className="diagram-wrap">
+        <svg ref={svgRef} width={width * zoom} height={height * zoom}
+          viewBox={`0 0 ${width} ${height}`} role="img"
+          aria-label="Schema diagram"
+          onPointerMove={(e) => {
+            if (!drag.current || !svgRef.current) return;
+            const rect = svgRef.current.getBoundingClientRect();
+            const x = (e.clientX - rect.left) / zoom - drag.current.dx;
+            const y = (e.clientY - rect.top) / zoom - drag.current.dy;
+            setPositions((prev) => ({
+              ...prev,
+              [drag.current!.name]: { x: Math.max(0, x), y: Math.max(0, y) },
+            }));
+          }}
+          onPointerUp={() => { drag.current = null; }}>
+          {links.map((link, i) => {
+            const a = positions[link.from]; const b = positions[link.to];
+            if (!a || !b) return null;
+            return (
+              <g key={i}>
+                <line x1={a.x + CARD_W / 2} y1={a.y + 30}
+                  x2={b.x + CARD_W / 2} y2={b.y + 30}
+                  stroke="#0176d3" strokeWidth={1.5} />
+                <text x={(a.x + b.x) / 2 + CARD_W / 2}
+                  y={(a.y + b.y) / 2 + 24} fontSize={11} fill="#0176d3"
+                  textAnchor="middle">{link.field}</text>
+              </g>
+            );
+          })}
+          {objects.map((obj) => {
+            const pos = positions[obj.name] ?? { x: 20, y: 20 };
+            const fields = obj.fields.slice(0, 10);
+            const cardH = 34 + fields.length * 17 + 8;
+            return (
+              <g key={obj.name} transform={`translate(${pos.x},${pos.y})`}
+                onPointerDown={(e) => {
+                  const rect = svgRef.current?.getBoundingClientRect();
+                  if (!rect) return;
+                  drag.current = {
+                    name: obj.name,
+                    dx: (e.clientX - rect.left) / zoom - pos.x,
+                    dy: (e.clientY - rect.top) / zoom - pos.y,
+                  };
+                }}
+                style={{ cursor: 'grab' }}>
+                <rect width={CARD_W} height={cardH} rx={4}
+                  fill="#ffffff" stroke="#c9c9c9" />
+                <rect width={CARD_W} height={28} rx={4} fill="#032d42" />
+                <text x={10} y={19} fontSize={13} fontWeight={700} fill="#ffffff">
+                  {obj.name}
+                </text>
+                {fields.map((f, i) => (
+                  <text key={f.name} x={10} y={48 + i * 17} fontSize={11.5}
+                    fill="#181818">
+                    {f.name} <tspan fill="#706e6b">{f.type ?? ''}</tspan>
+                  </text>
+                ))}
+                {obj.fields.length > 10 && (
+                  <text x={10} y={48 + fields.length * 17} fontSize={11}
+                    fill="#706e6b">… {obj.fields.length - 10} more fields</text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
 function UsersPanel({ org, act }: { org: Org; act: Act }) {
   const [result, setResult] = useState<QueryResult | null>(null);
   const [filter, setFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [search, setSearch] = useState('');
   const [running, setRunning] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<Record<string, unknown> | null>(null);
+  const [permSets, setPermSets] = useState<QueryResult | null>(null);
+  const [permSetName, setPermSetName] = useState('');
+  const [generated, setGenerated] = useState<{ username: string; password: string } | null>(null);
+  const production = isProduction(org);
   const load = useCallback(async () => {
     setRunning(true);
     const data = await act('users', () => api.listUsers(org.target));
@@ -1053,6 +1632,15 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
   const records = (result?.records ?? []).filter((r) =>
     (filter === 'all' || r.IsActive === (filter === 'active')) &&
     JSON.stringify(r).toLowerCase().includes(search.trim().toLowerCase()));
+  const confirmProd = (what: string) => window.confirm(
+    `${what} in ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?`);
+  async function loadPermSets(user: Record<string, unknown>) {
+    setRunning(true);
+    const data = await act('permsets',
+      () => api.listPermSets(org.target, String(user.Id)));
+    setRunning(false);
+    if (data) setPermSets(data);
+  }
   return (
     <section className="card">
       <div className="row">
@@ -1060,7 +1648,7 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
         <button disabled={running} onClick={() => void load()}>
           {running ? <Spinner label="Loading…" /> : 'Refresh users'}
         </button>
-        {result && <span className="muted">{records.length} of {result.totalSize} user(s) · read-only</span>}
+        {result && <span className="muted">{records.length} of {result.totalSize} user(s) · click a user for actions</span>}
       </div>
       <div className="row">
         <input placeholder="Search name, username, profile…" value={search}
@@ -1073,8 +1661,123 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
         </select>
       </div>
       {result && (
-        <RecordsTable records={records}
-          columns={['Name', 'Username', 'Email', 'Profile', 'UserRole', 'IsActive', 'LastLoginDate']} />
+        <div className="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Name</th><th>Username</th><th>Email</th><th>Profile</th>
+              <th>Role</th><th>Active</th><th>Last login</th>
+            </tr></thead>
+            <tbody>
+              {records.map((r) => (
+                <tr key={String(r.Id)}
+                  className={selectedUser?.Id === r.Id ? 'selected-row' : ''}
+                  onClick={() => {
+                    setSelectedUser(r); setPermSets(null); setGenerated(null);
+                  }}>
+                  <td>{cellText(r.Name)}</td><td>{cellText(r.Username)}</td>
+                  <td>{cellText(r.Email)}</td><td>{cellText(r.Profile)}</td>
+                  <td>{cellText(r.UserRole)}</td><td>{cellText(r.IsActive)}</td>
+                  <td>{cellText(r.LastLoginDate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {selectedUser && (
+        <div className="subpanel">
+          <h3>{cellText(selectedUser.Name)} <span className="muted small">
+            {cellText(selectedUser.Username)}</span></h3>
+          <div className="row">
+            <button disabled={running} onClick={async () => {
+              if (!confirmProd(`Freeze ${cellText(selectedUser.Name)} (blocks login, keeps license)`)) return;
+              setRunning(true);
+              await act('freeze',
+                () => api.freezeUser(org.target, String(selectedUser.Id), true),
+                'User frozen.');
+              setRunning(false);
+            }}>Freeze</button>
+            <button disabled={running} onClick={async () => {
+              if (!confirmProd(`Unfreeze ${cellText(selectedUser.Name)}`)) return;
+              setRunning(true);
+              await act('unfreeze',
+                () => api.freezeUser(org.target, String(selectedUser.Id), false),
+                'User unfrozen.');
+              setRunning(false);
+            }}>Unfreeze</button>
+            <button disabled={running} onClick={async () => {
+              if (!confirmProd(
+                `Generate a new password for ${cellText(selectedUser.Username)}` +
+                '\n\nWorks for scratch org users created locally with the CLI. ' +
+                'The password is shown once here and never logged')) return;
+              setRunning(true);
+              const data = await act('generate-password',
+                () => api.generatePassword(org.target, String(selectedUser.Username)));
+              setRunning(false);
+              if (data) setGenerated(data);
+            }}>Generate password</button>
+            <button disabled={running}
+              onClick={() => void loadPermSets(selectedUser)}>
+              Permission sets
+            </button>
+          </div>
+          {generated && (
+            <div className="banner ok">
+              Password for {generated.username}: <code>{generated.password}</code>{' '}
+              <button onClick={() => void navigator.clipboard.writeText(generated.password)}>
+                Copy
+              </button>{' '}
+              <button onClick={() => setGenerated(null)}>Hide</button>
+              <div className="muted small">Shown once — copy it now. It is not in the command log.</div>
+            </div>
+          )}
+          {permSets && (
+            <>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Permission set</th><th /></tr></thead>
+                  <tbody>
+                    {permSets.records.map((r) => (
+                      <tr key={String(r.Id)}>
+                        <td>{cellText(r.PermissionSet)}</td>
+                        <td>
+                          <button className="danger" disabled={running}
+                            onClick={async () => {
+                              if (!confirmProd(
+                                `Remove ${cellText(r.PermissionSet)} from ${cellText(selectedUser.Name)}`)) return;
+                              setRunning(true);
+                              const data = await act('remove-permset',
+                                () => api.removePermSet(org.target, String(r.Id)),
+                                'Permission set removed.');
+                              setRunning(false);
+                              if (data) void loadPermSets(selectedUser);
+                            }}>Remove</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="row">
+                <input placeholder="Permission set API name, e.g. Sales_Console_User"
+                  value={permSetName} aria-label="Permission set API name"
+                  onChange={(e) => setPermSetName(e.target.value)} />
+                <button className="primary" disabled={running || !permSetName.trim()}
+                  onClick={async () => {
+                    if (!confirmProd(
+                      `Assign ${permSetName.trim()} to ${cellText(selectedUser.Name)}`)) return;
+                    setRunning(true);
+                    const data = await act('assign-permset',
+                      () => api.assignPermSet(org.target,
+                        String(selectedUser.Id), permSetName.trim()),
+                      'Permission set assigned.');
+                    setRunning(false);
+                    if (data) { setPermSetName(''); void loadPermSets(selectedUser); }
+                  }}>Assign</button>
+              </div>
+            </>
+          )}
+        </div>
       )}
     </section>
   );
@@ -1083,6 +1786,7 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
 function JobsPanel({ org, act }: { org: Org; act: Act }) {
   const [jobs, setJobs] = useState<JobsResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const load = useCallback(async () => {
     setRunning(true);
     const data = await act('jobs', () => api.listJobs(org.target));
@@ -1090,6 +1794,22 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
     if (data) setJobs(data);
   }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const t = setInterval(() => void load(), 15_000);
+    return () => clearInterval(t);
+  }, [autoRefresh, load]);
+  async function abort(id: string, what: string) {
+    if (!window.confirm(
+      `${what} in ${org.target}${isProduction(org) ? ' (PRODUCTION)' : ''}?`)) return;
+    setRunning(true);
+    const data = await act('abort-job', () => api.abortJob(org.target, id),
+      'Job aborted.');
+    setRunning(false);
+    if (data) void load();
+  }
+  const abortable = (status: unknown) =>
+    ['Queued', 'Holding', 'Preparing', 'Processing'].includes(String(status));
   return (
     <section className="card">
       <div className="row">
@@ -1097,15 +1817,63 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
         <button disabled={running} onClick={() => void load()}>
           {running ? <Spinner label="Loading…" /> : 'Refresh jobs'}
         </button>
+        <label className="check">
+          <input type="checkbox" checked={autoRefresh}
+            onChange={(e) => setAutoRefresh(e.target.checked)} />
+          Auto-refresh every 15s
+        </label>
       </div>
       {jobs && (
         <>
           <h3>Scheduled jobs</h3>
-          <RecordsTable records={jobs.scheduledJobs}
-            columns={['CronJobDetail', 'State', 'NextFireTime', 'PreviousFireTime']} />
+          <div className="table-wrap">
+            <table>
+              <thead><tr>
+                <th>Name</th><th>State</th><th>Next fire</th><th>Previous fire</th><th />
+              </tr></thead>
+              <tbody>
+                {jobs.scheduledJobs.map((r) => (
+                  <tr key={String(r.Id)}>
+                    <td>{cellText(r.CronJobDetail)}</td><td>{cellText(r.State)}</td>
+                    <td>{cellText(r.NextFireTime)}</td>
+                    <td>{cellText(r.PreviousFireTime)}</td>
+                    <td>
+                      <button className="danger" disabled={running}
+                        onClick={() => void abort(String(r.Id),
+                          `Unschedule "${cellText(r.CronJobDetail)}"`)}>Unschedule</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <h3>Recent async Apex jobs</h3>
-          <RecordsTable records={jobs.asyncJobs}
-            columns={['JobType', 'Status', 'ExtendedStatus', 'CreatedDate', 'CompletedDate', 'NumberOfErrors']} />
+          <div className="table-wrap">
+            <table>
+              <thead><tr>
+                <th>Type</th><th>Status</th><th>Detail</th><th>Created</th>
+                <th>Completed</th><th>Errors</th><th />
+              </tr></thead>
+              <tbody>
+                {jobs.asyncJobs.map((r) => (
+                  <tr key={String(r.Id)}>
+                    <td>{cellText(r.JobType)}</td><td>{cellText(r.Status)}</td>
+                    <td>{cellText(r.ExtendedStatus)}</td>
+                    <td>{cellText(r.CreatedDate)}</td>
+                    <td>{cellText(r.CompletedDate)}</td>
+                    <td>{cellText(r.NumberOfErrors)}</td>
+                    <td>
+                      {abortable(r.Status) && (
+                        <button className="danger" disabled={running}
+                          onClick={() => void abort(String(r.Id),
+                            `Abort this ${cellText(r.JobType)} job`)}>Abort</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </section>
@@ -1115,6 +1883,9 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
 function PackagesPanel({ org, act }: { org: Org; act: Act }) {
   const [packages, setPackages] = useState<InstalledPackage[] | null>(null);
   const [running, setRunning] = useState(false);
+  const [packageId, setPackageId] = useState('');
+  const [devHubPackages, setDevHubPackages] = useState<QueryResult | null>(null);
+  const [versions, setVersions] = useState<QueryResult | null>(null);
   const load = useCallback(async () => {
     setRunning(true);
     const data = await act('packages', () => api.listPackages(org.target));
@@ -1122,6 +1893,7 @@ function PackagesPanel({ org, act }: { org: Org; act: Act }) {
     if (data) setPackages(data);
   }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [load]);
+  const isDevHub = org.isDevHub || org.isDefaultDevHub || org.kind === 'devhub';
   return (
     <section className="card">
       <div className="row">
@@ -1136,13 +1908,69 @@ function PackagesPanel({ org, act }: { org: Org; act: Act }) {
           records={packages as unknown as Record<string, unknown>[]}
           columns={['name', 'namespace', 'version']} />
       )}
+      <div className="subpanel">
+        <h3>Install package</h3>
+        <div className="row">
+          <input placeholder="Package version ID (04t…)" value={packageId}
+            onChange={(e) => setPackageId(e.target.value)}
+            aria-label="Package version ID" />
+          <button className="primary" disabled={running || !packageId.trim()}
+            onClick={async () => {
+              if (!window.confirm(
+                `Install package ${packageId.trim()} into ${org.target}` +
+                `${isProduction(org) ? ' — this is a PRODUCTION org' : ''}?`)) return;
+              setRunning(true);
+              const data = await act('install-package',
+                () => api.installPackage(org.target, packageId.trim()),
+                'Package installed.');
+              setRunning(false);
+              if (data) { setPackageId(''); void load(); }
+            }}>
+            {running ? <Spinner label="Installing… (can take minutes)" /> : 'Install'}
+          </button>
+        </div>
+      </div>
+      {isDevHub && (
+        <div className="subpanel">
+          <h3>Dev Hub packages</h3>
+          <div className="row">
+            <button disabled={running} onClick={async () => {
+              setRunning(true);
+              const [pkgs, vers] = await Promise.all([
+                act('devhub-packages', () => api.listDevHubPackages(org.target)),
+                act('package-versions', () => api.listPackageVersions(org.target)),
+              ]);
+              setRunning(false);
+              if (pkgs) setDevHubPackages(pkgs);
+              if (vers) setVersions(vers);
+            }}>
+              {running ? <Spinner label="Loading…" /> : 'Load Dev Hub packages & versions'}
+            </button>
+          </div>
+          {devHubPackages && (
+            <>
+              <h3>Packages</h3>
+              <RecordsTable records={devHubPackages.records}
+                columns={['Name', 'NamespacePrefix', 'Description', 'Id']} />
+            </>
+          )}
+          {versions && (
+            <>
+              <h3>Versions</h3>
+              <RecordsTable records={versions.records}
+                columns={['Package2Name', 'Version', 'IsReleased', 'SubscriberPackageVersionId']} />
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
-function ImportExportPanel({ org, act }: { org: Org; act: Act }) {
+function ImportExportPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act }) {
   const [exportObject, setExportObject] = useState('Account');
   const [exportFields, setExportFields] = useState('Id, Name');
+  const [exportFormat, setExportFormat] = useState<'csv' | 'xlsx' | 'json'>('csv');
   const [importObject, setImportObject] = useState('Account');
   const [externalId, setExternalId] = useState('Id');
   const [csvName, setCsvName] = useState('');
@@ -1163,7 +1991,14 @@ function ImportExportPanel({ org, act }: { org: Org; act: Act }) {
     const data = await act('export', () => api.query(org.target, soql));
     setRunning(null);
     if (data) {
-      if (data.records.length) downloadCsv(org.target, data, `${exportObject.trim()}.csv`);
+      if (data.records.length) {
+        if (exportFormat === 'csv')
+          downloadCsv(org.target, data, `${exportObject.trim()}.csv`);
+        else if (exportFormat === 'xlsx')
+          downloadExcel(data.records, `${exportObject.trim()}.xlsx`);
+        else downloadText(`${exportObject.trim()}.json`,
+          JSON.stringify(data.records, null, 2), 'application/json');
+      }
       setResult({ exported: data.records.length, object: exportObject.trim() });
     }
   }
@@ -1191,7 +2026,7 @@ function ImportExportPanel({ org, act }: { org: Org; act: Act }) {
           {org.target} is a production org — imports here change real data.
         </div>
       )}
-      <h3>Export to CSV</h3>
+      <h3>Export</h3>
       <label htmlFor="export-object">Object</label>
       <input id="export-object" value={exportObject}
         onChange={(e) => setExportObject(e.target.value)} />
@@ -1199,26 +2034,39 @@ function ImportExportPanel({ org, act }: { org: Org; act: Act }) {
       <input id="export-fields" value={exportFields}
         onChange={(e) => setExportFields(e.target.value)} />
       <div className="row">
+        <select aria-label="Export format" value={exportFormat}
+          onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}>
+          <option value="csv">CSV</option>
+          <option value="xlsx">Excel (.xlsx)</option>
+          <option value="json">JSON</option>
+        </select>
         <button className="primary" disabled={running !== null}
           onClick={() => void doExport()}>
-          {running === 'export' ? <Spinner label="Exporting…" /> : 'Export CSV'}
+          {running === 'export' ? <Spinner label="Exporting…" /> : 'Export'}
         </button>
       </div>
       <div className="subpanel">
-        <h3>Import CSV (upsert)</h3>
+        <h3>Import CSV / Excel (upsert)</h3>
         <label htmlFor="import-object">Object</label>
         <input id="import-object" value={importObject}
           onChange={(e) => setImportObject(e.target.value)} />
         <label htmlFor="external-id">External ID field (match rows on this)</label>
         <input id="external-id" value={externalId}
           onChange={(e) => setExternalId(e.target.value)} />
-        <label htmlFor="import-file">CSV file with a header row</label>
-        <input id="import-file" type="file" accept=".csv,text/csv"
+        <label htmlFor="import-file">CSV or Excel file (first sheet, header row)</label>
+        <input id="import-file" type="file"
+          accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (!file) return;
             setCsvName(file.name);
-            setCsvText(await file.text());
+            if (/\.xlsx?$/i.test(file.name)) {
+              const book = XLSX.read(await file.arrayBuffer());
+              const sheet = book.Sheets[book.SheetNames[0]];
+              setCsvText(XLSX.utils.sheet_to_csv(sheet));
+            } else {
+              setCsvText(await file.text());
+            }
           }} />
         {csvName && <p className="muted small">{csvName} · {rowCount} data row(s)</p>}
         <div className="row">
@@ -1233,8 +2081,100 @@ function ImportExportPanel({ org, act }: { org: Org; act: Act }) {
           Runs <code>sf data upsert bulk</code>. You will be asked to confirm first.
         </p>
       </div>
+      <CopyRecordsSection org={org} orgs={orgs} act={act} />
       {result && <pre className="output">{JSON.stringify(result, null, 2)}</pre>}
     </section>
+  );
+}
+
+function CopyRecordsSection({ org, orgs, act }: {
+  org: Org; orgs: Org[]; act: Act;
+}) {
+  const [target, setTarget] = useState('');
+  const [objectName, setObjectName] = useState('Account');
+  const [where, setWhere] = useState('');
+  const [limit, setLimit] = useState(200);
+  const [mode, setMode] = useState<'insert' | 'upsert-id'>('insert');
+  const [check, setCheck] = useState<CopyCheck | null>(null);
+  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const targetOrg = orgs.find((o) => o.target === target);
+  return (
+    <div className="subpanel">
+      <h3>Copy records to another org</h3>
+      <p className="muted small">
+        Copies from <strong>{org.target}</strong> (selected org) into the target.
+        Formula, audit and read-only fields are skipped. Lookup IDs are kept
+        as-is — that works production → sandbox, but lookups may not resolve
+        between unrelated orgs.
+      </p>
+      <label htmlFor="copy-target">Target org</label>
+      <select id="copy-target" value={target}
+        onChange={(e) => { setTarget(e.target.value); setCheck(null); }}>
+        <option value="">Pick a target org…</option>
+        {orgs.filter((o) => o.target !== org.target).map((o) => (
+          <option key={o.username} value={o.target}>
+            {o.target} ({o.kind})
+          </option>
+        ))}
+      </select>
+      <label htmlFor="copy-object">Object</label>
+      <input id="copy-object" value={objectName}
+        onChange={(e) => { setObjectName(e.target.value); setCheck(null); }} />
+      <label htmlFor="copy-where">WHERE condition (optional, without the word WHERE)</label>
+      <input id="copy-where" placeholder="Industry = 'Technology'" value={where}
+        onChange={(e) => { setWhere(e.target.value); setCheck(null); }} />
+      <div className="row">
+        <label>Limit{' '}
+          <input type="number" min={1} max={10000} value={limit}
+            style={{ width: 90 }} aria-label="Copy limit"
+            onChange={(e) => setLimit(Number(e.target.value))} />
+        </label>
+        <select aria-label="Copy mode" value={mode}
+          onChange={(e) => setMode(e.target.value as typeof mode)}>
+          <option value="insert">Insert new records</option>
+          <option value="upsert-id">Upsert on Id (sandbox copy)</option>
+        </select>
+        <button disabled={running !== null || !target}
+          onClick={async () => {
+            setRunning('check');
+            const data = await act('copy-check',
+              () => api.copyCheck(org.target, target, objectName.trim(), where, limit));
+            setRunning(null);
+            if (data) setCheck(data);
+          }}>
+          {running === 'check' ? <Spinner label="Checking…" /> : 'Check first'}
+        </button>
+        <button className="primary" disabled={running !== null || !target || !check}
+          title={check ? '' : 'Run Check first'}
+          onClick={async () => {
+            if (!window.confirm(
+              `Copy up to ${check?.sourceCount ?? limit} ${objectName.trim()} ` +
+              `record(s) from ${org.target} to ${target}` +
+              `${targetOrg && isProduction(targetOrg) ? ' — TARGET IS PRODUCTION' : ''}?\n\n` +
+              (mode === 'insert'
+                ? 'New records will be inserted (duplicates possible).'
+                : 'Records are upserted on Id; matching records will be updated.'))) return;
+            setRunning('copy');
+            const data = await act('copy-records',
+              () => api.copyRecords(org.target, target, objectName.trim(),
+                where, limit, mode),
+              'Copy finished.');
+            setRunning(null);
+            if (data) setResult(data);
+          }}>
+          {running === 'copy' ? <Spinner label="Copying… (Bulk API)" /> : 'Copy records'}
+        </button>
+      </div>
+      {check && (
+        <p className="muted">
+          Source matches: {check.sourceCount} · target has {check.targetCount}{' '}
+          {objectName.trim()} record(s) · {check.existingIds.length} of the source
+          Ids already exist in target · fields copied: {check.fields.join(', ')}
+        </p>
+      )}
+      {result && <pre className="output">{JSON.stringify(result, null, 2)}</pre>}
+    </div>
   );
 }
 
@@ -1260,8 +2200,7 @@ function GraphqlPanel({ org, act }: { org: Org; act: Act }) {
   return (
     <section className="card">
       <label htmlFor="graphql">GraphQL against {org.target}</label>
-      <textarea id="graphql" rows={12} value={queryText}
-        onChange={(e) => setQueryText(e.target.value)} />
+      <CodeEditor id="graphql" rows={12} value={queryText} onChange={setQueryText} />
       <div className="row">
         <button className="primary" disabled={running || !queryText.trim()}
           onClick={async () => {
@@ -1287,6 +2226,9 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
   const [name, setName] = useState('');
   const [licenseType, setLicenseType] = useState<SandboxLicenseType>('Developer');
   const [deleteTarget, setDeleteTarget] = useState('');
+  const [sourceName, setSourceName] = useState('');
+  const [refreshName, setRefreshName] = useState('');
+  const [refreshConfirm, setRefreshConfirm] = useState('');
   const [output, setOutput] = useState<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -1320,6 +2262,9 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
         <label htmlFor="sandbox-name">Name (alphanumeric, max 10 characters)</label>
         <input id="sandbox-name" placeholder="QADev" value={name}
           onChange={(e) => setName(e.target.value)} />
+        <label htmlFor="sandbox-source">Clone from existing sandbox (optional)</label>
+        <input id="sandbox-source" placeholder="Source sandbox name, e.g. UAT"
+          value={sourceName} onChange={(e) => setSourceName(e.target.value)} />
         <label htmlFor="sandbox-license">License type</label>
         <select id="sandbox-license" value={licenseType}
           onChange={(e) => setLicenseType(e.target.value as SandboxLicenseType)}>
@@ -1334,17 +2279,49 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
               const bad = validateSandboxName(name);
               if (bad) { window.alert(bad); return; }
               if (!window.confirm(
-                `Create ${licenseType} sandbox "${name.trim()}" from ${org.target}?\n\n` +
+                `Create ${licenseType} sandbox "${name.trim()}" ` +
+                `${sourceName.trim() ? `cloned from "${sourceName.trim()}" ` : ''}` +
+                `from ${org.target}?\n\n` +
                 'This uses one of your sandbox licenses and can take a while ' +
                 'to finish copying.')) return;
               setRunning('create');
               const data = await act('create-sandbox',
-                () => api.createSandbox(org.target, name.trim(), licenseType),
+                () => api.createSandbox(org.target, name.trim(), licenseType,
+                  sourceName.trim() || undefined),
                 `Sandbox ${name.trim()} creation started.`);
               setRunning(null);
               if (data) setOutput(JSON.stringify(data, null, 2));
             }}>
             {running === 'create' ? <Spinner label="Starting…" /> : 'Create sandbox'}
+          </button>
+        </div>
+      </div>
+      <div className="subpanel">
+        <h3>Refresh sandbox</h3>
+        <p className="muted small">
+          Refresh re-copies the sandbox from its source and replaces its data.
+          Type the sandbox name again to confirm.
+        </p>
+        <div className="row">
+          <input placeholder="Sandbox name, e.g. UAT" value={refreshName}
+            onChange={(e) => setRefreshName(e.target.value)}
+            aria-label="Sandbox name to refresh" />
+          <input placeholder="Type the name again" value={refreshConfirm}
+            onChange={(e) => setRefreshConfirm(e.target.value)}
+            aria-label="Confirm sandbox name" />
+          <button className="danger"
+            disabled={running !== null || !refreshName.trim() ||
+              refreshConfirm.trim() !== refreshName.trim()}
+            onClick={async () => {
+              setRunning('refresh-sandbox');
+              const data = await act('refresh-sandbox',
+                () => api.refreshSandbox(org.target, refreshName.trim()),
+                `Sandbox ${refreshName.trim()} refresh started.`);
+              setRunning(null);
+              if (data) setOutput(JSON.stringify(data, null, 2));
+            }}>
+            {running === 'refresh-sandbox'
+              ? <Spinner label="Starting refresh…" /> : 'Refresh sandbox'}
           </button>
         </div>
       </div>
@@ -1454,13 +2431,62 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
   const [objects, setObjects] = useState('Account, Contact, Opportunity, Lead, Case');
   const [includeMetadata, setIncludeMetadata] = useState(false);
   const [result, setResult] = useState<BackupResult | null>(null);
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState<string | null>(null);
+  const [history, setHistory] = useState<BackupHistoryEntry[] | null>(null);
+  const [restoreFolder, setRestoreFolder] = useState('');
+  const [restoreObject, setRestoreObject] = useState('Account');
+  const [restoreInfo, setRestoreInfo] = useState<string | null>(null);
+  const [schedule, setSchedule] = useState<{ freq: string; time: string; lastRun: string }>(
+    () => {
+      try {
+        return JSON.parse(localStorage.getItem('orgdesk-backup-schedule') ??
+          '{"freq":"off","time":"09:00","lastRun":""}');
+      } catch { return { freq: 'off', time: '09:00', lastRun: '' }; }
+    });
+
+  const runBackupAll = useCallback(async () => {
+    if (!folder.trim()) return;
+    setRunning('all');
+    const data = await act('backup-all', () => api.backupAll(org.target, folder),
+      `Full backup of ${org.target} finished.`);
+    setRunning(null);
+    if (data) {
+      setResult({
+        files: data.manifest.objects.map((o) => `${data.folder}/${o.file}`),
+        metadataRetrieved: false, errors: data.manifest.errors,
+      });
+      setRestoreFolder(data.folder);
+    }
+  }, [folder, org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Scheduled backup runs only while OrgDesk is open.
+  useEffect(() => {
+    localStorage.setItem('orgdesk-backup-schedule', JSON.stringify(schedule));
+  }, [schedule]);
+  useEffect(() => {
+    if (schedule.freq === 'off' || !folder.trim()) return;
+    const check = () => {
+      const now = new Date();
+      const [hh, mm] = schedule.time.split(':').map(Number);
+      const due = new Date(now); due.setHours(hh || 9, mm || 0, 0, 0);
+      const last = schedule.lastRun ? new Date(schedule.lastRun) : null;
+      const interval = schedule.freq === 'daily' ? 86400_000 : 7 * 86400_000;
+      if (now >= due && (!last || now.getTime() - last.getTime() >= interval)) {
+        setSchedule((s) => ({ ...s, lastRun: now.toISOString() }));
+        void runBackupAll();
+      }
+    };
+    check();
+    const t = setInterval(check, 60_000);
+    return () => clearInterval(t);
+  }, [schedule, folder, runBackupAll]);
+
   return (
     <section className="card">
       <h3>Backup {org.target}</h3>
       <p className="muted small">
-        Writes one CSV per object (all fields, up to 2000 rows each) into a
-        folder on this computer. Nothing is changed in the org.
+        Writes CSV files into a folder on this computer. Nothing is changed
+        in the org.
       </p>
       <label htmlFor="backup-folder">Backup folder</label>
       <div className="row">
@@ -1480,7 +2506,7 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
         Also retrieve metadata (Apex classes, triggers, LWC) into this folder
       </label>
       <div className="row">
-        <button className="primary" disabled={running || !folder.trim()}
+        <button className="primary" disabled={running !== null || !folder.trim()}
           onClick={async () => {
             const names = objects.split(',').map((o) => o.trim()).filter(Boolean);
             const bad = names.map((n) => validateApiName(n)).find(Boolean) ??
@@ -1489,15 +2515,125 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
             if (!window.confirm(
               `Back up ${names.join(', ')} from ${org.target} into ${folder}?\n\n` +
               'Existing CSV files with the same names will be overwritten.')) return;
-            setRunning(true);
+            setRunning('some');
             const data = await act('backup',
               () => api.backup(org.target, folder, names, includeMetadata),
               `Backup of ${org.target} finished.`);
-            setRunning(false);
+            setRunning(null);
             if (data) setResult(data);
           }}>
-          {running ? <Spinner label="Backing up…" /> : `Back up ${org.target}`}
+          {running === 'some' ? <Spinner label="Backing up…" /> : `Back up ${org.target}`}
         </button>
+        <button disabled={running !== null || !folder.trim()}
+          onClick={() => {
+            if (window.confirm(
+              `Back up ALL objects from ${org.target}?\n\n` +
+              'Every object with records is exported (up to 2000 rows each) ' +
+              'into a new timestamped folder with a backup.json manifest. ' +
+              'This can take a while.'))
+              void runBackupAll();
+          }}>
+          {running === 'all'
+            ? <Spinner label="Backing up all objects…" /> : 'Back up all objects'}
+        </button>
+        <button disabled={running !== null || !folder.trim()}
+          onClick={async () => {
+            setRunning('history');
+            const data = await act('backup-history',
+              () => api.backupHistory(folder));
+            setRunning(null);
+            if (data) setHistory(data);
+          }}>
+          {running === 'history' ? <Spinner label="Scanning…" /> : 'Backup history'}
+        </button>
+      </div>
+      <div className="row">
+        <label>Scheduled full backup{' '}
+          <select aria-label="Backup schedule frequency" value={schedule.freq}
+            onChange={(e) => setSchedule({ ...schedule, freq: e.target.value })}>
+            <option value="off">Off</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </label>
+        <input type="time" value={schedule.time} aria-label="Backup time"
+          style={{ width: 120 }}
+          onChange={(e) => setSchedule({ ...schedule, time: e.target.value })} />
+        <span className="muted small">
+          Runs while OrgDesk is open, into the folder above.
+          {schedule.lastRun ? ` Last run: ${schedule.lastRun.slice(0, 16).replace('T', ' ')}` : ''}
+        </span>
+      </div>
+      {history && (
+        <div className="subpanel">
+          <h3>Backup history</h3>
+          {history.length === 0 && (
+            <p className="muted">No backups (backup.json) found in that folder.</p>
+          )}
+          {history.map((h) => (
+            <div key={h.folder} className="row">
+              <span>
+                <strong>{h.manifest.createdAt.slice(0, 16).replace('T', ' ')}</strong>
+                <span className="muted"> · {h.manifest.org} ·{' '}
+                  {h.manifest.objects.length} object(s),{' '}
+                  {h.manifest.objects.reduce((n, o) => n + o.count, 0)} record(s)
+                </span>
+                <div className="muted small"><code>{h.folder}</code></div>
+              </span>
+              <button onClick={() => setRestoreFolder(h.folder)}>
+                Use for restore
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="subpanel">
+        <h3>Restore from backup</h3>
+        <label htmlFor="restore-folder">Backup folder (contains the CSVs)</label>
+        <div className="row">
+          <input id="restore-folder" placeholder="/path/to/orgdesk-backup-…"
+            value={restoreFolder}
+            onChange={(e) => setRestoreFolder(e.target.value)} />
+          <button onClick={async () => {
+            const chosen = await api.chooseFolder();
+            if (chosen) setRestoreFolder(chosen);
+          }}>Choose folder…</button>
+        </div>
+        <label htmlFor="restore-object">Object</label>
+        <input id="restore-object" value={restoreObject}
+          onChange={(e) => setRestoreObject(e.target.value)} />
+        <div className="row">
+          <button disabled={running !== null || !restoreFolder.trim()}
+            onClick={async () => {
+              setRunning('restore-check');
+              const data = await act('restore-check',
+                () => api.restoreCheck(org.target, restoreFolder, restoreObject.trim()));
+              setRunning(null);
+              if (data) setRestoreInfo(
+                `Backup has ${data.backupCount} ${restoreObject.trim()} record(s); ` +
+                `${org.target} currently has ${data.orgCount}.`);
+            }}>
+            {running === 'restore-check' ? <Spinner label="Checking…" /> : 'Compare counts'}
+          </button>
+          <button className="primary"
+            disabled={running !== null || !restoreFolder.trim()}
+            onClick={async () => {
+              if (!window.confirm(
+                `Restore ${restoreObject.trim()} into ${org.target}` +
+                `${isProduction(org) ? ' (PRODUCTION)' : ''}?\n\n` +
+                'Records are upserted on Id from the backup CSV; ' +
+                'matching records will be overwritten.')) return;
+              setRunning('restore');
+              const data = await act('restore',
+                () => api.restoreBackup(org.target, restoreFolder, restoreObject.trim()),
+                'Restore finished.');
+              setRunning(null);
+              if (data) setRestoreInfo(JSON.stringify(data));
+            }}>
+            {running === 'restore' ? <Spinner label="Restoring…" /> : 'Restore (upsert)'}
+          </button>
+        </div>
+        {restoreInfo && <p className="muted">{restoreInfo}</p>}
       </div>
       {result && (
         <>
@@ -1511,5 +2647,452 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
         </>
       )}
     </section>
+  );
+}
+
+function DeploymentsSection({ org, act }: { org: Org; act: Act }) {
+  const [result, setResult] = useState<QueryResult | null>(null);
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    setRunning(true);
+    const data = await act('deployments', () => api.listDeployments(org.target));
+    setRunning(false);
+    if (data) setResult(data);
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="subpanel">
+      <div className="row">
+        <h3>Deployment status in {org.target}</h3>
+        <button disabled={running} onClick={() => void load()}>
+          {running ? <Spinner label="Loading…" /> : result ? 'Refresh deployments' : 'Load deployments'}
+        </button>
+      </div>
+      {result && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Status</th><th>Created</th><th>Components</th>
+              <th>Test errors</th><th>Job Id</th><th />
+            </tr></thead>
+            <tbody>
+              {result.records.map((r) => (
+                <tr key={String(r.Id)}>
+                  <td>{cellText(r.Status)}</td>
+                  <td>{cellText(r.CreatedDate)}</td>
+                  <td>{cellText(r.NumberComponentsDeployed)} / {cellText(r.NumberComponentsTotal)}</td>
+                  <td>{cellText(r.NumberTestErrors)}</td>
+                  <td><code>{String(r.Id)}</code></td>
+                  <td>
+                    {['InProgress', 'Pending', 'Queued'].includes(String(r.Status)) && (
+                      <button className="danger" disabled={running}
+                        onClick={async () => {
+                          if (!window.confirm(
+                            `Cancel deployment ${String(r.Id)} in ${org.target}?`)) return;
+                          setRunning(true);
+                          const data = await act('cancel-deploy',
+                            () => api.cancelDeployment(org.target, String(r.Id)),
+                            'Deployment cancel requested.');
+                          setRunning(false);
+                          if (data) void load();
+                        }}>Cancel</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CompareSection({ org, act, projectDir, sourceDir, metadata }: {
+  org: Org; act: Act; projectDir: string; sourceDir: string; metadata: string;
+}) {
+  const [result, setResult] = useState<CompareResult | null>(null);
+  const [running, setRunning] = useState(false);
+  return (
+    <div className="subpanel">
+      <div className="row">
+        <h3>Compare with org</h3>
+        <button disabled={running || !projectDir.trim()}
+          title={projectDir.trim() ? '' : 'Choose your project folder above first'}
+          onClick={async () => {
+            setRunning(true);
+            const data = await act('compare',
+              () => api.compareDeploy(org.target, projectDir, sourceDir, metadata));
+            setRunning(false);
+            if (data) setResult(data);
+          }}>
+          {running ? <Spinner label="Retrieving & comparing…" /> : `Compare with ${org.target}`}
+        </button>
+      </div>
+      <p className="muted small">
+        Retrieves {metadata.trim() || 'ApexClass, ApexTrigger, LightningComponentBundle'}{' '}
+        into a temp folder and diffs it against your project. Nothing is changed.
+      </p>
+      {result && (
+        <>
+          <p className="muted">
+            {result.different.length} different · {result.onlyLocal.length} only
+            local · {result.onlyOrg.length} only in org
+          </p>
+          {result.onlyLocal.length > 0 && (
+            <p className="small">Only local: {result.onlyLocal.join(', ')}</p>
+          )}
+          {result.onlyOrg.length > 0 && (
+            <p className="small">Only in org: {result.onlyOrg.join(', ')}</p>
+          )}
+          {result.different.map((d) => (
+            <details key={d.file}>
+              <summary><code>{d.file}</code></summary>
+              <pre className="output">{d.diff}</pre>
+            </details>
+          ))}
+          {result.different.length === 0 && result.onlyLocal.length === 0 &&
+            result.onlyOrg.length === 0 && (
+            <p className="muted">No differences found.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------- v0.5.0 shared helpers ---------- */
+
+function downloadText(filename: string, text: string, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadExcel(records: Record<string, unknown>[], filename: string) {
+  const sheet = XLSX.utils.json_to_sheet(records.map((r) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(r))
+      out[k] = v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
+    return out;
+  }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, 'Records');
+  XLSX.writeFile(book, filename);
+}
+
+interface SavedItem { name: string; text: string; }
+function loadSaved(key: string): SavedItem[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+}
+function storeSaved(key: string, items: SavedItem[]) {
+  localStorage.setItem(key, JSON.stringify(items.slice(0, 30)));
+}
+
+const KEYWORDS = new Set((
+  'select from where and or not in like order by group having limit offset ' +
+  'insert update delete upsert public private protected global static void ' +
+  'class trigger if else for while return new true false null this super ' +
+  'query mutation subscription fragment on system string integer boolean ' +
+  'list map set id'
+).split(' '));
+
+function highlighted(text: string) {
+  const parts = text.split(
+    /('(?:[^'\\]|\\.)*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g);
+  return parts.map((part, i) => {
+    if (!part) return null;
+    let cls = '';
+    if (part.startsWith("'")) cls = 'tok-string';
+    else if (part.startsWith('//') || part.startsWith('/*')) cls = 'tok-comment';
+    else if (/^\d/.test(part)) cls = 'tok-number';
+    else if (KEYWORDS.has(part.toLowerCase())) cls = 'tok-keyword';
+    return cls ? <span key={i} className={cls}>{part}</span> : part;
+  });
+}
+
+/** Textarea with a highlighted <pre> behind it (same font/padding). */
+function CodeEditor({ id, rows, value, onChange, textareaRef }: {
+  id: string; rows: number; value: string;
+  onChange: (v: string) => void;
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
+}) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const innerRef = useRef<HTMLTextAreaElement>(null);
+  const ref = textareaRef ?? innerRef;
+  return (
+    <div className="code-editor">
+      <pre ref={preRef} aria-hidden>{highlighted(value)}{'\n'}</pre>
+      <textarea id={id} rows={rows} value={value} ref={ref} spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => {
+          if (preRef.current) {
+            preRef.current.scrollTop = e.currentTarget.scrollTop;
+            preRef.current.scrollLeft = e.currentTarget.scrollLeft;
+          }
+        }} />
+    </div>
+  );
+}
+
+function SavedBar({ storageKey, current, onLoad, label }: {
+  storageKey: string; current: string;
+  onLoad: (text: string) => void; label: string;
+}) {
+  const [items, setItems] = useState<SavedItem[]>(() => loadSaved(storageKey));
+  const [name, setName] = useState('');
+  return (
+    <div className="row">
+      <select aria-label={`Saved ${label}`} value=""
+        onChange={(e) => {
+          const item = items.find((i) => i.name === e.target.value);
+          if (item) onLoad(item.text);
+        }}>
+        <option value="">Saved {label}…</option>
+        {items.map((i) => <option key={i.name} value={i.name}>{i.name}</option>)}
+      </select>
+      <input placeholder={`Name to save this ${label}`} value={name}
+        onChange={(e) => setName(e.target.value)} aria-label="Saved item name" />
+      <button disabled={!name.trim() || !current.trim()} onClick={() => {
+        const next = [{ name: name.trim(), text: current },
+          ...items.filter((i) => i.name !== name.trim())];
+        setItems(next); storeSaved(storageKey, next); setName('');
+      }}>Save</button>
+      <button disabled={!items.length} onClick={() => {
+        const pick = window.prompt(`Delete which saved ${label}? Type its name:`);
+        if (!pick) return;
+        const next = items.filter((i) => i.name !== pick.trim());
+        setItems(next); storeSaved(storageKey, next);
+      }}>Delete saved</button>
+    </div>
+  );
+}
+
+function ScratchDialog({ orgs, selected, onClose, onDone, record }: {
+  orgs: Org[]; selected: Org | null;
+  onClose: () => void; onDone: (orgs: Org[]) => void;
+  record: <T>(res: ActionResult<T>) => T | undefined;
+}) {
+  const devHubs = orgs.filter((o) => o.isDevHub || o.isDefaultDevHub);
+  const [devHub, setDevHub] = useState(
+    selected?.isDevHub ? selected.target : devHubs[0]?.target ?? '');
+  const [alias, setAlias] = useState('');
+  const [edition, setEdition] = useState<ScratchEdition>('developer');
+  const [days, setDays] = useState(7);
+  const [waiting, setWaiting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Create scratch org">
+      <div className="dialog">
+        <h2>Create scratch org</h2>
+        <p className="muted">
+          A temporary org from your Dev Hub. It expires automatically —
+          delete it early to free the slot.
+        </p>
+        <label htmlFor="scratch-devhub">Dev Hub</label>
+        <select id="scratch-devhub" value={devHub}
+          onChange={(e) => setDevHub(e.target.value)}>
+          <option value="">Pick a Dev Hub…</option>
+          {orgs.map((o) => (
+            <option key={o.username} value={o.target}>
+              {o.target}{o.isDevHub || o.isDefaultDevHub ? ' (Dev Hub)' : ''}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="scratch-alias">Alias</label>
+        <input id="scratch-alias" placeholder="feature-login" value={alias}
+          onChange={(e) => setAlias(e.target.value)} />
+        <label htmlFor="scratch-edition">Edition</label>
+        <select id="scratch-edition" value={edition}
+          onChange={(e) => setEdition(e.target.value as ScratchEdition)}>
+          <option value="developer">Developer</option>
+          <option value="enterprise">Enterprise</option>
+        </select>
+        <label htmlFor="scratch-days">Duration (days, 1–30)</label>
+        <input id="scratch-days" type="number" min={1} max={30} value={days}
+          onChange={(e) => setDays(Number(e.target.value))} />
+        <div className="preview">
+          <span>Will run</span>
+          <code>{previewCommand('sf', commands.createScratch(
+            devHub || '<dev-hub>', alias.trim() || '<alias>', edition, days || 7))}</code>
+        </div>
+        {formError && <div className="banner error">{formError}</div>}
+        <div className="row end">
+          <button onClick={onClose} disabled={waiting}>Cancel</button>
+          <button className="primary" disabled={waiting || !devHub}
+            onClick={async () => {
+              const bad = validateAlias(alias) ??
+                (days < 1 || days > 30 ? 'Duration must be 1–30 days.' : null);
+              if (bad) { setFormError(bad); return; }
+              setFormError(null); setWaiting(true);
+              const data = record(await api.createScratch(devHub, alias.trim(), edition, days));
+              setWaiting(false);
+              if (data) onDone(data);
+              else setFormError('Scratch org creation did not finish — see the command log.');
+            }}>
+            {waiting ? <Spinner label="Creating… (can take minutes)" /> : 'Create scratch org'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CommandPalette({ orgs, tabs, onClose, onTab, onOrg, onAction }: {
+  orgs: Org[]; tabs: readonly (readonly [Tab, string])[];
+  onClose: () => void; onTab: (t: Tab) => void;
+  onOrg: (target: string) => void;
+  onAction: (a: 'add' | 'scratch' | 'refresh-status' | 'open') => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [index, setIndex] = useState(0);
+  const items = useMemo(() => {
+    const all: { label: string; hint: string; run: () => void }[] = [
+      ...tabs.map(([t, label]) => ({
+        label, hint: 'Tab', run: () => onTab(t),
+      })),
+      ...orgs.map((o) => ({
+        label: o.alias ?? o.username, hint: `Org · ${o.kind}`,
+        run: () => onOrg(o.target),
+      })),
+      { label: 'Add org', hint: 'Action', run: () => onAction('add') },
+      { label: 'Create scratch org', hint: 'Action', run: () => onAction('scratch') },
+      { label: 'Refresh org status', hint: 'Action', run: () => onAction('refresh-status') },
+      { label: 'Open selected org', hint: 'Action', run: () => onAction('open') },
+    ];
+    const q = query.trim().toLowerCase();
+    return q ? all.filter((i) => i.label.toLowerCase().includes(q)) : all;
+  }, [query, orgs, tabs, onTab, onOrg, onAction]);
+  return (
+    <div className="overlay palette-overlay" role="dialog" aria-modal="true"
+      aria-label="Command palette" onClick={onClose}>
+      <div className="dialog palette" onClick={(e) => e.stopPropagation()}>
+        <input autoFocus placeholder="Search tabs, orgs, actions…"
+          value={query} aria-label="Command palette search"
+          onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault(); setIndex((i) => Math.min(i + 1, items.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault(); setIndex((i) => Math.max(i - 1, 0));
+            } else if (e.key === 'Enter') {
+              items[index]?.run();
+            } else if (e.key === 'Escape') onClose();
+          }} />
+        <div className="palette-list" role="listbox">
+          {items.slice(0, 30).map((item, i) => (
+            <button key={`${item.hint}-${item.label}`}
+              className={i === index ? 'active' : ''}
+              onMouseEnter={() => setIndex(i)} onClick={item.run}>
+              <span>{item.label}</span>
+              <small className="muted">{item.hint}</small>
+            </button>
+          ))}
+          {items.length === 0 && <p className="muted pad">No matches.</p>}
+        </div>
+        <p className="muted small">↑↓ to move · Enter to open · Esc to close · Ctrl/Cmd+1–9,0 switch tabs</p>
+      </div>
+    </div>
+  );
+}
+
+function SettingsDialog({ hiddenTabs, setHiddenTabs, showCommandBar,
+  setShowCommandBar, onClose }: {
+  hiddenTabs: string[]; setHiddenTabs: (v: string[]) => void;
+  showCommandBar: boolean; setShowCommandBar: (v: boolean) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="dialog">
+        <h2>Settings</h2>
+        <h3>Show tabs</h3>
+        <div className="settings-tabs">
+          {TABS.map(([t, label]) => (
+            <label key={t} className="check">
+              <input type="checkbox" checked={!hiddenTabs.includes(t)}
+                disabled={t === 'overview'}
+                onChange={(e) => setHiddenTabs(e.target.checked
+                  ? hiddenTabs.filter((x) => x !== t)
+                  : [...hiddenTabs, t])} />
+              {label}
+            </label>
+          ))}
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={showCommandBar}
+            onChange={(e) => setShowCommandBar(e.target.checked)} />
+          Show last sf command at the bottom
+        </label>
+        <p className="muted small">
+          Keyboard: Ctrl/Cmd+K command palette · Ctrl/Cmd+1–9,0 switch tabs.
+        </p>
+        <div className="row end">
+          <button className="primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InsightsPanel({ org, act }: { org: Org; act: Act }) {
+  const [insights, setInsights] = useState<OrgInsights | null>(null);
+  const [running, setRunning] = useState(false);
+  useEffect(() => { setInsights(null); }, [org.target]);
+  return (
+    <div className="subpanel">
+      <div className="row">
+        <h3>Licenses &amp; users</h3>
+        <button disabled={running} onClick={async () => {
+          setRunning(true);
+          const data = await act('insights', () => api.orgInsights(org.target));
+          setRunning(false);
+          if (data) setInsights(data);
+        }}>
+          {running ? <Spinner label="Loading…" /> : insights ? 'Refresh' : 'Load licenses'}
+        </button>
+        {insights && (
+          <span className="muted">
+            {insights.activeUsers} active user(s) · {insights.inactiveUsers} not
+            logged in for 90+ days
+          </span>
+        )}
+      </div>
+      {insights && (
+        <RecordsTable records={insights.licenses}
+          columns={['Name', 'TotalLicenses', 'UsedLicenses', 'Status']} />
+      )}
+    </div>
+  );
+}
+
+function HealthPanel({ org, act }: { org: Org; act: Act }) {
+  const [findings, setFindings] = useState<HealthFinding[] | null>(null);
+  const [running, setRunning] = useState(false);
+  useEffect(() => { setFindings(null); }, [org.target]);
+  return (
+    <div className="subpanel">
+      <div className="row">
+        <h3>Health check</h3>
+        <button disabled={running} onClick={async () => {
+          setRunning(true);
+          const data = await act('health', () => api.healthCheck(org.target));
+          setRunning(false);
+          if (data) setFindings(data);
+        }}>
+          {running ? <Spinner label="Checking…" /> : findings ? 'Re-run health check' : 'Run health check'}
+        </button>
+      </div>
+      {findings?.map((f, i) => (
+        <div key={i} className={`finding ${f.severity}`}>
+          <strong>{f.severity === 'info' ? '✓' : '⚠'} {f.title}
+            {f.count !== undefined ? ` (${f.count})` : ''}</strong>
+          <span className="muted small"> — {f.detail}</span>
+        </div>
+      ))}
+    </div>
   );
 }

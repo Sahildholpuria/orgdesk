@@ -101,6 +101,7 @@ export interface RetrieveRequest {
 export interface SchemaField {
   name: string; label?: string; type?: string; required: boolean;
   referenceTo?: string; custom?: boolean;
+  updateable?: boolean; createable?: boolean; calculated?: boolean;
 }
 export interface SchemaObject {
   name: string; label?: string; fields: SchemaField[];
@@ -122,10 +123,44 @@ export interface CodeAnalyzerResult {
   summary: string;
   pluginMissing?: boolean;
 }
+export type ScratchEdition = 'developer' | 'enterprise';
+export interface UpdateInfo { current: string; latest: string; url: string; }
+export interface OrgInsights {
+  licenses: Record<string, unknown>[];
+  inactiveUsers: number;
+  activeUsers: number;
+}
+export interface GeneratedPassword { username: string; password: string; }
 export interface BackupResult {
   files: string[];
   metadataRetrieved: boolean;
   errors: string[];
+}
+
+export interface HealthFinding {
+  severity: 'high' | 'medium' | 'low' | 'info';
+  title: string; detail: string; count?: number;
+}
+export interface CopyCheck {
+  sourceCount: number; targetCount: number;
+  existingIds: string[]; fields: string[];
+}
+export interface BackupManifestObject { name: string; count: number; file: string; }
+export interface BackupManifest {
+  createdAt: string; org: string;
+  objects: BackupManifestObject[]; errors: string[];
+}
+export interface BackupAllResult { folder: string; manifest: BackupManifest; }
+export interface BackupHistoryEntry { folder: string; manifest: BackupManifest; }
+export interface RestoreCheck { backupCount: number; orgCount: number; }
+export interface CompareResult {
+  onlyLocal: string[]; onlyOrg: string[];
+  different: { file: string; diff: string }[];
+}
+export interface RecordDetail {
+  objectName: string;
+  record: Record<string, unknown>;
+  editableFields: string[];
 }
 
 export interface OrgDeskApi {
@@ -138,7 +173,7 @@ export interface OrgDeskApi {
   displayOrg(target: string): Promise<ActionResult<Record<string, unknown>>>;
   setDefault(target: string, devHub: boolean): Promise<ActionResult<Org[]>>;
   logout(target: string): Promise<ActionResult<Org[]>>;
-  query(target: string, soql: string): Promise<ActionResult<QueryResult>>;
+  query(target: string, soql: string, tooling?: boolean): Promise<ActionResult<QueryResult>>;
   runApex(target: string, code: string): Promise<ActionResult<Record<string, unknown>>>;
   openExternal(url: string): Promise<void>;
   orgLimits(target: string): Promise<ActionResult<OrgLimit[]>>;
@@ -158,14 +193,62 @@ export interface OrgDeskApi {
     Promise<ActionResult<Record<string, unknown>>>;
   graphql(target: string, queryText: string): Promise<ActionResult<Record<string, unknown>>>;
   listSandboxes(target: string): Promise<ActionResult<QueryResult>>;
-  createSandbox(target: string, name: string, licenseType: SandboxLicenseType):
-    Promise<ActionResult<Record<string, unknown>>>;
+  createSandbox(target: string, name: string, licenseType: SandboxLicenseType,
+    sourceSandboxName?: string): Promise<ActionResult<Record<string, unknown>>>;
   deleteSandbox(sandboxTarget: string): Promise<ActionResult<Record<string, unknown>>>;
   runCodeAnalyzer(projectDir: string, targetPath: string):
     Promise<ActionResult<CodeAnalyzerResult>>;
   installCodeAnalyzer(): Promise<ActionResult<Record<string, unknown>>>;
   backup(target: string, folder: string, objects: string[], includeMetadata: boolean):
     Promise<ActionResult<BackupResult>>;
+  createScratch(devHub: string, alias: string, edition: ScratchEdition, durationDays: number):
+    Promise<ActionResult<Org[]>>;
+  deleteScratch(target: string): Promise<ActionResult<Org[]>>;
+  cleanScratch(): Promise<ActionResult<Org[]>>;
+  deleteRecords(target: string, objectName: string, ids: string[]):
+    Promise<ActionResult<Record<string, unknown>>>;
+  deleteLogs(target: string, ids: string[]): Promise<ActionResult<Record<string, unknown>>>;
+  enableLogging(target: string, userId: string, minutes: number):
+    Promise<ActionResult<Record<string, unknown>>>;
+  abortJob(target: string, jobId: string): Promise<ActionResult<Record<string, unknown>>>;
+  listDeployments(target: string): Promise<ActionResult<QueryResult>>;
+  cancelDeployment(target: string, jobId: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  freezeUser(target: string, userId: string, frozen: boolean):
+    Promise<ActionResult<Record<string, unknown>>>;
+  generatePassword(target: string, username: string):
+    Promise<ActionResult<GeneratedPassword>>;
+  listPermSets(target: string, userId: string): Promise<ActionResult<QueryResult>>;
+  assignPermSet(target: string, userId: string, name: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  removePermSet(target: string, assignmentId: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  installPackage(target: string, packageId: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  listDevHubPackages(target: string): Promise<ActionResult<QueryResult>>;
+  listPackageVersions(target: string): Promise<ActionResult<QueryResult>>;
+  refreshSandbox(target: string, name: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  orgInsights(target: string): Promise<ActionResult<OrgInsights>>;
+  checkUpdate(): Promise<UpdateInfo | null>;
+  copyCheck(source: string, target: string, objectName: string, where: string, limit: number):
+    Promise<ActionResult<CopyCheck>>;
+  copyRecords(source: string, target: string, objectName: string, where: string,
+    limit: number, mode: 'insert' | 'upsert-id'):
+    Promise<ActionResult<Record<string, unknown>>>;
+  backupAll(target: string, folder: string): Promise<ActionResult<BackupAllResult>>;
+  backupHistory(folder: string): Promise<ActionResult<BackupHistoryEntry[]>>;
+  restoreCheck(target: string, backupFolder: string, objectName: string):
+    Promise<ActionResult<RestoreCheck>>;
+  restoreBackup(target: string, backupFolder: string, objectName: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  healthCheck(target: string): Promise<ActionResult<HealthFinding[]>>;
+  compareDeploy(target: string, projectDir: string, sourceDir: string, metadata: string):
+    Promise<ActionResult<CompareResult>>;
+  getRecord(target: string, objectName: string, id: string):
+    Promise<ActionResult<RecordDetail>>;
+  updateRecordFields(target: string, objectName: string, id: string,
+    values: Record<string, string>): Promise<ActionResult<Record<string, unknown>>>;
 }
 
 declare global {

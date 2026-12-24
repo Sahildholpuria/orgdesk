@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.0 — 2026-12-24
+
+Phase A + B feature expansion, same Salesforce SLDS look:
+
+- **Scratch orgs** — create from a Dev Hub (edition, 1–30 days, alias),
+  delete a scratch org, clean expired scratch sign-ins
+- **SOQL** — Tooling API toggle, recent + saved queries, result filter,
+  copy JSON, save as Excel, delete selected records, click an Id to view
+  and edit the record (change preview, confirm first)
+- **Anonymous Apex** — saved scripts, run selection
+- **Debug logs** — delete selected/all, turn on logging for a user
+  (TraceFlag, 30m/2h/24h)
+- **Jobs** — abort async jobs, unschedule scheduled jobs, auto-refresh
+- **Deploy** — deployment status list with cancel, compare project vs org
+- **Users** — freeze/unfreeze, generate password (shown once, never
+  logged), permission set list/assign/remove
+- **Packages** — install by 04t ID, Dev Hub package + version lists
+- **Sandboxes** — refresh (type-to-confirm), clone from a source sandbox
+- **Overview** — licenses + inactive-user count, health check findings
+- **Schema diagram** — tick objects, draggable SVG cards with lookup
+  lines, zoom, copy Mermaid, download SVG
+- **Excel** — import .xlsx/.xls, export CSV/Excel/JSON
+- **Copy records between orgs** — check counts first, insert or upsert
+  on Id (lookup IDs kept as-is)
+- **Backup v2** — back up all objects with manifest, history, restore
+  with count compare, daily/weekly schedule while the app is open
+- **Connections export/import** (no tokens), **settings** (hide tabs,
+  command bar), **command palette** (Ctrl/Cmd+K), tab shortcuts
+  (Ctrl/Cmd+1–9,0), syntax highlighting in editors, and an update check
+  against GitHub releases on startup
+
 ## 0.4.0 — 2026-12-24
 
 Nine new tabs, same Salesforce SLDS look:

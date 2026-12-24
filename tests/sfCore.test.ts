@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ASYNC_JOBS_SOQL, SANDBOXES_SOQL, USERS_SOQL, commands, parseDescribe,
-  parseObjectList, parseOrgList, parsePackages, parseSfJson, parseViolations,
-  recordsToCsv, redact, validateAlias, validateApiName, validateInstanceUrl,
-  validateRelativePath, validateSandboxName, validateSandboxTarget,
+  ASYNC_JOBS_SOQL, SANDBOXES_SOQL, USERS_SOQL, buildBackupManifest,
+  buildHealthFindings, buildMermaid, commands, compareVersions, copyableFields,
+  editableFields, parseDescribe, parseFromObject, parseObjectList, parseOrgList,
+  parsePackages, parseSfJson, parseViolations, recordsToCsv, redact, simpleDiff,
+  soqlEscape, validateAlias, validateApiName, validateInstanceUrl,
+  validatePackageId, validateRecordId, validateRelativePath, validateSandboxName,
+  validateSandboxTarget, validateUsername, validateWhere,
 } from '../src/shared/sfCore';
 
 describe('login command', () => {
@@ -328,5 +331,126 @@ describe('v0.4.0 parsers', () => {
     expect(recordsToCsv([{ Id: '1', Name: 'Acme, Inc' }, { Id: '2', Name: 'Say "hi"' }]))
       .toBe('Id,Name\n1,"Acme, Inc"\n2,"Say ""hi"""');
     expect(recordsToCsv([])).toBe('');
+  });
+});
+
+
+describe('v0.5.0 Phase A commands', () => {
+  it('builds scratch org commands with lowercase edition', () => {
+    expect(commands.createScratch('Prod', 'feat', 'developer', 7)).toEqual([
+      'org', 'create', 'scratch', '--target-dev-hub', 'Prod', '--edition',
+      'developer', '--duration-days', '7', '--alias', 'feat', '--wait', '10', '--json',
+    ]);
+    expect(commands.deleteScratch('feat')).toContain('--no-prompt');
+    expect(commands.cleanScratch()).toEqual(
+      ['org', 'list', '--clean', '--no-prompt', '--json']);
+  });
+
+  it('adds tooling flag only when asked', () => {
+    expect(commands.query('UAT', 'SELECT Id FROM ApexClass', true))
+      .toContain('--use-tooling-api');
+    expect(commands.query('UAT', 'SELECT Id FROM Account'))
+      .not.toContain('--use-tooling-api');
+  });
+
+  it('builds delete/package/sandbox commands', () => {
+    expect(commands.deleteBulk('UAT', 'Account', 'ids.csv')).toEqual([
+      'data', 'delete', 'bulk', '--sobject', 'Account', '--file', 'ids.csv',
+      '--line-ending', 'LF', '--wait', '10', '--target-org', 'UAT', '--json',
+    ]);
+    expect(commands.installPackage('UAT', '04t000000000001'))
+      .toContain('--package');
+    expect(commands.packageList('Prod')).toEqual(
+      ['package', 'list', '--target-dev-hub', 'Prod', '--json']);
+    expect(commands.refreshSandbox('Prod', 'UAT')).toContain('--async');
+    expect(commands.createSandbox('Prod', 'QA2', 'Developer', 'UAT'))
+      .toContain('--source-sandbox-name');
+    expect(commands.generatePassword('scratch', 'test@example.com'))
+      .toEqual(expect.arrayContaining(['--length', '20', '--complexity', '5']));
+    expect(commands.cancelDeploy('UAT', '0Af000000000001'))
+      .toContain('--job-id');
+  });
+
+  it('validates ids, usernames and FROM parsing', () => {
+    expect(validateRecordId('001000000000001')).toBeNull();
+    expect(validateRecordId('001000000000001AAA')).toBeNull();
+    expect(validateRecordId('nope')).not.toBeNull();
+    expect(validatePackageId('04t000000000001')).toBeNull();
+    expect(validatePackageId('0Ho000000000001')).not.toBeNull();
+    expect(validateUsername('a@acme.com.uat')).toBeNull();
+    expect(validateUsername('a b@c.com')).not.toBeNull();
+    expect(parseFromObject('SELECT Id FROM Account WHERE Name != null'))
+      .toBe('Account');
+    expect(parseFromObject('SELECT Id')).toBeNull();
+    expect(soqlEscape("O'Brien")).toBe("O\\'Brien");
+  });
+
+  it('compares versions for the update check', () => {
+    expect(compareVersions('0.5.0', '0.4.0')).toBe(1);
+    expect(compareVersions('v0.4.0', '0.4.0')).toBe(0);
+    expect(compareVersions('0.4.0', '0.5.0')).toBe(-1);
+    expect(compareVersions('1.0.0', '0.9.9')).toBe(1);
+  });
+
+  it('redacts generated passwords from log text', () => {
+    const out = JSON.stringify({ result: [{ username: 'a@b.c', password: 'S3cret!x' }] });
+    expect(redact(JSON.parse(out))).toEqual(
+      { result: [{ username: 'a@b.c', password: '[redacted]' }] });
+  });
+});
+
+describe('v0.5.0 Phase B pure logic', () => {
+  const fields = [
+    { name: 'Id', required: true, createable: false, updateable: false },
+    { name: 'Name', type: 'string', required: true, createable: true, updateable: true },
+    { name: 'Total__c', type: 'currency', required: false, calculated: true, createable: false },
+    { name: 'CreatedDate', type: 'datetime', required: false, createable: false },
+    { name: 'AccountId', type: 'reference', required: false, createable: true, updateable: true, referenceTo: 'Account' },
+  ];
+
+  it('filters copyable and editable fields', () => {
+    expect(copyableFields(fields)).toEqual(['Name', 'AccountId']);
+    expect(editableFields(fields)).toEqual(['Name', 'AccountId']);
+  });
+
+  it('builds mermaid with relationships', () => {
+    const text = buildMermaid([
+      { name: 'Account', fields: [fields[1]] },
+      { name: 'Contact', fields: [fields[4]] },
+    ]);
+    expect(text).toContain('erDiagram');
+    expect(text).toContain('Account ||--o{ Contact : "AccountId"');
+  });
+
+  it('builds health findings worst-first', () => {
+    const findings = buildHealthFindings({
+      inactiveUsers: 3, powerfulUsers: 9,
+      limitsOver80: [{ name: 'DailyApiRequests', usedPct: 97 }],
+      failedJobs7d: 2, coveragePct: 60, fullLicenses: ['Salesforce'],
+    });
+    expect(findings[0].severity).toBe('high');
+    expect(findings.map((f) => f.title).join(' ')).toContain('coverage');
+    expect(buildHealthFindings({
+      inactiveUsers: 0, powerfulUsers: 0, limitsOver80: [],
+      failedJobs7d: 0, coveragePct: 90, fullLicenses: [],
+    })[0].severity).toBe('info');
+  });
+
+  it('builds backup manifest and simple diff', () => {
+    const manifest = buildBackupManifest('UAT',
+      [{ name: 'Account', count: 3, file: 'Account.csv' }], [],
+      new Date('2026-12-24T10:00:00Z'));
+    expect(manifest).toMatchObject({ org: 'UAT', createdAt: '2026-12-24T10:00:00.000Z' });
+    expect(simpleDiff('a\nb\nc', 'a\nB\nc')).toContain('- b');
+    expect(simpleDiff('a\nb\nc', 'a\nB\nc')).toContain('+ B');
+    expect(validateWhere("Industry = 'Tech'")).toBeNull();
+    expect(validateWhere('x = 1; DELETE')).not.toBeNull();
+  });
+
+  it('builds bulk import command', () => {
+    expect(commands.importBulk('UAT', 'Account', 'in.csv')).toEqual([
+      'data', 'import', 'bulk', '--sobject', 'Account', '--file', 'in.csv',
+      '--line-ending', 'LF', '--wait', '10', '--target-org', 'UAT', '--json',
+    ]);
   });
 });

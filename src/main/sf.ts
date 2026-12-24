@@ -1,27 +1,35 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { shell } from 'electron';
+import { app, shell } from 'electron';
 import { existsSync, statSync } from 'node:fs';
+import { mkdir, readdir } from 'node:fs/promises';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  ASYNC_JOBS_SOQL, SANDBOXES_SOQL, SCHEDULED_JOBS_SOQL, USERS_SOQL,
+  ASYNC_JOBS_SOQL, DEBUG_LEVEL_SOQL, DEPLOYMENTS_SOQL, INACTIVE_USERS_SOQL,
+  LICENSES_SOQL, SANDBOXES_SOQL, SCHEDULED_JOBS_SOQL, USERS_SOQL, buildBackupManifest,
+  buildHealthFindings, compareVersions, copyableFields, editableFields, simpleDiff,
   commands, parseDebugLogs, parseDescribe, parseLimits, parseLogBody, parseObjectList,
   parseOrgList, parsePackages, parseSfJson, parseTestResult, parseViolations,
   previewCommand, recordsToCsv, redact, redactText,
-  validateAlias, validateApiName, validateClassNames, validateInstanceUrl,
-  validateRelativePath, validateSandboxName, validateSandboxTarget,
+  soqlEscape, validateAlias, validateApiName, validateClassNames, validateInstanceUrl,
+  validatePackageId, validateRecordId, validateRelativePath, validateSandboxName,
+  validateSandboxTarget, validateUsername, validateWhere,
   resolveWindowsSf, logoutUrlFor,
 } from '../shared/sfCore';
 import type {
   ActionResult, ApexTestResult, BackupResult, CliStatus, CodeAnalyzerResult,
   CommandLogEntry, DebugLog, DeployRequest, InstalledPackage, JobsResult,
-  LoginRequest, Org, OrgLimit, QueryResult, RetrieveRequest, SandboxLicenseType,
-  SchemaObject,
+  BackupAllResult, BackupHistoryEntry, CompareResult, CopyCheck, GeneratedPassword,
+  HealthFinding, LoginRequest, Org, OrgInsights, OrgLimit, QueryResult, RecordDetail,
+  RestoreCheck,
+  RetrieveRequest, SandboxLicenseType, SchemaObject, ScratchEdition, UpdateInfo,
 } from '../shared/types';
 import {
-  mockCodeAnalyzer, mockDescribe, mockGraphql, mockJobs, mockLimits, mockLogBody,
-  mockLogs, mockObjects, mockOrgs, mockPackages, mockQuery, mockSandboxes,
+  mockCodeAnalyzer, mockDeployments, mockDescribe, mockDevHubPackages, mockGraphql,
+  mockCompare, mockHealth, mockJobs, mockLicenses, mockLimits, mockLogBody, mockLogs,
+  mockObjects, mockOrgs,
+  mockPackageVersions, mockPackages, mockPermSets, mockQuery, mockSandboxes,
   mockTestResult, mockUsers,
 } from './mock';
 
@@ -337,8 +345,10 @@ export async function logout(target: string): Promise<ActionResult<Org[]>> {
   return { ok: true, data: refreshed.data ?? [], log: res.log };
 }
 
-export async function query(target: string, soql: string): Promise<ActionResult<QueryResult>> {
-  const args = commands.query(target, soql);
+export async function query(
+  target: string, soql: string, tooling = false,
+): Promise<ActionResult<QueryResult>> {
+  const args = commands.query(target, soql, tooling);
   if (MOCK) return { ok: true, data: mockQuery(soql), log: mockLog(args) };
   return exec(args, parseQueryPayload);
 }
@@ -577,16 +587,19 @@ export async function listSandboxes(target: string): Promise<ActionResult<QueryR
 
 export async function createSandbox(
   target: string, name: string, licenseType: SandboxLicenseType,
+  sourceSandboxName?: string,
 ): Promise<ActionResult<Record<string, unknown>>> {
-  const args = commands.createSandbox(target, name.trim(), licenseType);
-  const bad = validateSandboxName(name);
+  const source = sourceSandboxName?.trim() || undefined;
+  const args = commands.createSandbox(target, name.trim(), licenseType, source);
+  const bad = validateSandboxName(name) ??
+    (source ? validateSandboxName(source) : null);
   if (bad) return invalid(bad, args);
   if (!['Developer', 'Developer_Pro', 'Partial', 'Full'].includes(licenseType))
     return invalid('Choose a sandbox license type.', args);
   if (MOCK) {
     return {
       ok: true,
-      data: { status: 'Started (demo)', sandboxName: name.trim(), licenseType },
+      data: { status: 'Started (demo)', sandboxName: name.trim(), licenseType, sourceSandboxName: source },
       log: mockLog(args),
     };
   }
@@ -724,4 +737,757 @@ export async function backup(
     error: files.length === 0 && !metadataRetrieved ? errors.join('; ') : undefined,
     log: lastLog,
   };
+}
+
+/* ---------- v0.5.0 Phase A ---------- */
+
+function recordResult(p: ReturnType<typeof parseSfJson>): Record<string, unknown> {
+  const r = p.result;
+  if (Array.isArray(r)) return { records: redact(r) };
+  return redact((r ?? {}) as Record<string, unknown>) as Record<string, unknown>;
+}
+
+async function orgListAfter(
+  res: ActionResult<unknown>,
+): Promise<ActionResult<Org[]>> {
+  if (!res.ok) return { ok: false, error: res.error, log: res.log };
+  const refreshed = await listOrgs();
+  return { ok: true, data: refreshed.data ?? [], log: res.log };
+}
+
+export async function createScratch(
+  devHub: string, alias: string, edition: ScratchEdition, durationDays: number,
+): Promise<ActionResult<Org[]>> {
+  const args = commands.createScratch(devHub, alias.trim(), edition, durationDays);
+  const bad = validateAlias(alias) ??
+    (!['developer', 'enterprise'].includes(edition) ? 'Choose an edition.' : null) ??
+    (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 30
+      ? 'Duration must be 1–30 days.' : null);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    mockState = [...mockState.filter((o) => o.alias !== alias.trim()), {
+      target: alias.trim(), alias: alias.trim(),
+      username: `test-${alias.trim().toLowerCase()}@example.com`,
+      orgId: '00D000000000099', instanceUrl: 'https://example.scratch.my.salesforce.com',
+      kind: 'scratch', connectedStatus: 'Active', isDefault: false,
+      isDefaultDevHub: false, isDevHub: false, isSandbox: false,
+      expirationDate: new Date(Date.now() + durationDays * 86400_000).toISOString().slice(0, 10),
+      edition: edition === 'developer' ? 'Developer Edition' : 'Enterprise Edition',
+    }];
+    return { ok: true, data: structuredClone(mockState), log: mockLog(args) };
+  }
+  return orgListAfter(await exec(args, recordResult, 15 * 60_000));
+}
+
+export async function deleteScratch(target: string): Promise<ActionResult<Org[]>> {
+  const args = commands.deleteScratch(target);
+  if (MOCK) {
+    mockState = mockState.filter((o) => o.target !== target);
+    return { ok: true, data: structuredClone(mockState), log: mockLog(args) };
+  }
+  return orgListAfter(await exec(args, recordResult, 5 * 60_000));
+}
+
+export async function cleanScratch(): Promise<ActionResult<Org[]>> {
+  const args = commands.cleanScratch();
+  if (MOCK) {
+    mockState = mockState.filter((o) =>
+      o.kind !== 'scratch' || !o.expirationDate ||
+      new Date(o.expirationDate) >= new Date());
+    return { ok: true, data: structuredClone(mockState), log: mockLog(args) };
+  }
+  return orgListAfter(await exec(args, recordResult, 5 * 60_000));
+}
+
+export async function deleteRecords(
+  target: string, objectName: string, ids: string[],
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.deleteBulk(target, objectName.trim(), '<temp-file>');
+  const bad = validateApiName(objectName) ??
+    (!ids.length ? 'Select at least one record.' : null) ??
+    ids.map((id) => validateRecordId(id)).find(Boolean) ?? null;
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'Succeeded (demo)', numberRecordsProcessed: ids.length },
+      log: mockLog(args) };
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'orgdesk-'));
+  const file = join(dir, 'delete.csv');
+  try {
+    await writeFile(file, `Id\n${ids.join('\n')}\n`, 'utf8');
+    return await exec(commands.deleteBulk(target, objectName.trim(), file),
+      recordResult, 15 * 60_000);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function deleteLogs(
+  target: string, ids: string[],
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.deleteRecord(target, 'ApexLog', ids[0] ?? '', true);
+  const bad = (!ids.length ? 'Select at least one log.' : null) ??
+    ids.map((id) => validateRecordId(id, 'Log ID')).find(Boolean) ?? null;
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { deleted: ids.length }, log: mockLog(args) };
+  }
+  let last: ActionResult<Record<string, unknown>> | null = null;
+  let deleted = 0;
+  for (const id of ids) {
+    last = await exec(commands.deleteRecord(target, 'ApexLog', id, true), recordResult);
+    if (!last.ok) return { ...last, data: { deleted } };
+    deleted++;
+  }
+  return { ok: true, data: { deleted }, log: last!.log };
+}
+
+export async function enableLogging(
+  target: string, userId: string, minutes: number,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.createRecord(target, 'TraceFlag', '<values>', true);
+  if (![30, 120, 1440].includes(minutes))
+    return invalid('Choose 30 minutes, 2 hours or 24 hours.', args);
+  if (userId !== 'current') {
+    const bad = validateRecordId(userId, 'User ID');
+    if (bad) return invalid(bad, args);
+  }
+  if (MOCK) {
+    return { ok: true, data: { status: 'Logging on (demo)', minutes }, log: mockLog(args) };
+  }
+  let tracedId = userId;
+  if (userId === 'current') {
+    const display = await displayOrg(target);
+    const username = display.data?.username;
+    if (!display.ok || typeof username !== 'string')
+      return { ok: false, error: 'Could not find the current user for this org.', log: display.log };
+    const found = await query(target,
+      `SELECT Id FROM User WHERE Username = '${soqlEscape(username)}' LIMIT 1`);
+    tracedId = String(found.data?.records[0]?.Id ?? '');
+    if (!found.ok || !tracedId)
+      return { ok: false, error: found.error ?? 'Current user not found.', log: found.log };
+  }
+  let level = await query(target, DEBUG_LEVEL_SOQL, true);
+  if (level.ok && !level.data?.records.length)
+    level = await query(target, 'SELECT Id, DeveloperName FROM DebugLevel LIMIT 1', true);
+  const levelId = String(level.data?.records[0]?.Id ?? '');
+  if (!level.ok || !levelId) {
+    return {
+      ok: false,
+      error: level.error ??
+        'No DebugLevel found in this org. Open Developer Console once (it creates SFDC_DevConsole), then try again.',
+      log: level.log,
+    };
+  }
+  const start = new Date();
+  // TraceFlag expiration must be < 24h after start.
+  const end = new Date(start.getTime() + Math.min(minutes, 1439) * 60_000);
+  const values =
+    `TracedEntityId=${tracedId} DebugLevelId=${levelId} LogType=USER_DEBUG ` +
+    `StartDate=${start.toISOString()} ExpirationDate=${end.toISOString()}`;
+  return exec(commands.createRecord(target, 'TraceFlag', values, true), recordResult);
+}
+
+export async function abortJob(
+  target: string, jobId: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  // AsyncApexJob.Status is not updatable; System.abortJob is the
+  // supported route (CronTrigger Id for scheduled jobs).
+  const bad = validateRecordId(jobId, 'Job ID');
+  if (bad) return invalid(bad, commands.apex(target, '<temp-file>'));
+  return runApex(target, `System.abortJob('${jobId.trim()}');`);
+}
+
+export async function listDeployments(target: string): Promise<ActionResult<QueryResult>> {
+  const args = commands.toolingQuery(target, DEPLOYMENTS_SOQL);
+  if (MOCK) return { ok: true, data: structuredClone(mockDeployments), log: mockLog(args) };
+  return exec(args, parseQueryPayload);
+}
+
+export async function cancelDeployment(
+  target: string, jobId: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.cancelDeploy(target, jobId.trim());
+  const bad = validateRecordId(jobId, 'Deployment job ID');
+  if (bad) return invalid(bad, args);
+  if (MOCK) return { ok: true, data: { status: 'Canceling (demo)' }, log: mockLog(args) };
+  return exec(args, recordResult, 5 * 60_000);
+}
+
+export async function freezeUser(
+  target: string, userId: string, frozen: boolean,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.updateRecord(target, 'UserLogin', '<id>', `IsFrozen=${frozen}`);
+  const bad = validateRecordId(userId, 'User ID');
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { userId, isFrozen: frozen }, log: mockLog(args) };
+  }
+  const found = await query(target,
+    `SELECT Id, IsFrozen FROM UserLogin WHERE UserId = '${userId.trim()}' LIMIT 1`);
+  const loginId = String(found.data?.records[0]?.Id ?? '');
+  if (!found.ok || !loginId)
+    return { ok: false, error: found.error ?? 'No UserLogin record for this user (Manage Users permission needed).', log: found.log };
+  return exec(
+    commands.updateRecord(target, 'UserLogin', loginId, `IsFrozen=${frozen}`),
+    recordResult);
+}
+
+export async function generatePassword(
+  target: string, username: string,
+): Promise<ActionResult<GeneratedPassword>> {
+  const args = commands.generatePassword(target, username.trim());
+  const bad = validateUsername(username);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: { username: username.trim(), password: 'Demo-Password-123!' },
+      log: mockLog(args),
+    };
+  }
+  const bin = await findBinary();
+  if (!bin) return exec(args, () => ({ username: '', password: '' }));
+  const out = await run(bin, args, 120_000);
+  const payload = parseSfJson(out.stdout);
+  const ok = out.code === 0 && (payload.status === undefined || payload.status === 0);
+  // logEntry redacts the password from stdout before it reaches the log.
+  const log = logEntry(bin.label, args, out, ok);
+  if (!ok) {
+    return {
+      ok: false,
+      error: redactText(payload.message || out.stderr ||
+        'Password generation failed. This command works for scratch org users created locally.').slice(0, 600),
+      log,
+    };
+  }
+  const result = payload.result as Record<string, unknown> | Record<string, unknown>[] | undefined;
+  const row = (Array.isArray(result) ? result[0] : result) ?? {};
+  const password = typeof row.password === 'string' ? row.password : '';
+  if (!password)
+    return { ok: false, error: 'The CLI did not return a password.', log };
+  return {
+    ok: true,
+    data: {
+      username: typeof row.username === 'string' ? row.username : username.trim(),
+      password,
+    },
+    log,
+  };
+}
+
+export async function listPermSets(
+  target: string, userId: string,
+): Promise<ActionResult<QueryResult>> {
+  const soql =
+    'SELECT Id, PermissionSet.Name, PermissionSet.Label FROM PermissionSetAssignment ' +
+    `WHERE AssigneeId = '${userId.trim()}' AND PermissionSet.IsOwnedByProfile = false ` +
+    'ORDER BY PermissionSet.Label LIMIT 200';
+  const bad = validateRecordId(userId, 'User ID');
+  if (bad) return invalid(bad, commands.query(target, soql));
+  if (MOCK) return { ok: true, data: structuredClone(mockPermSets), log: mockLog(commands.query(target, soql)) };
+  return query(target, soql);
+}
+
+export async function assignPermSet(
+  target: string, userId: string, name: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.createRecord(target, 'PermissionSetAssignment', '<values>');
+  const bad = validateRecordId(userId, 'User ID') ??
+    validateApiName(name, 'Permission set name');
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'Assigned (demo)', permissionSet: name.trim() }, log: mockLog(args) };
+  }
+  const found = await query(target,
+    `SELECT Id FROM PermissionSet WHERE Name = '${soqlEscape(name.trim())}' ` +
+    'AND IsOwnedByProfile = false LIMIT 1');
+  const permSetId = String(found.data?.records[0]?.Id ?? '');
+  if (!found.ok || !permSetId)
+    return { ok: false, error: found.error ?? `No permission set named "${name.trim()}" (use its API name).`, log: found.log };
+  return exec(commands.createRecord(target, 'PermissionSetAssignment',
+    `AssigneeId=${userId.trim()} PermissionSetId=${permSetId}`), recordResult);
+}
+
+export async function removePermSet(
+  target: string, assignmentId: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.deleteRecord(target, 'PermissionSetAssignment', assignmentId.trim());
+  const bad = validateRecordId(assignmentId, 'Assignment ID');
+  if (bad) return invalid(bad, args);
+  if (MOCK) return { ok: true, data: { status: 'Removed (demo)' }, log: mockLog(args) };
+  return exec(args, recordResult);
+}
+
+export async function installPackage(
+  target: string, packageId: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.installPackage(target, packageId.trim());
+  const bad = validatePackageId(packageId);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'SUCCESS (demo)', packageId: packageId.trim() }, log: mockLog(args) };
+  }
+  return exec(args, recordResult, 20 * 60_000);
+}
+
+function parseRecordList(p: ReturnType<typeof parseSfJson>): QueryResult {
+  const r = p.result;
+  const records = (Array.isArray(r) ? r : []) as Record<string, unknown>[];
+  return { totalSize: records.length, records: redact(records) as Record<string, unknown>[] };
+}
+
+export async function listDevHubPackages(target: string): Promise<ActionResult<QueryResult>> {
+  const args = commands.packageList(target);
+  if (MOCK) return { ok: true, data: structuredClone(mockDevHubPackages), log: mockLog(args) };
+  return exec(args, parseRecordList);
+}
+
+export async function listPackageVersions(target: string): Promise<ActionResult<QueryResult>> {
+  const args = commands.packageVersionList(target);
+  if (MOCK) return { ok: true, data: structuredClone(mockPackageVersions), log: mockLog(args) };
+  return exec(args, parseRecordList);
+}
+
+export async function refreshSandbox(
+  target: string, name: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.refreshSandbox(target, name.trim());
+  const bad = validateSandboxName(name);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'Refresh started (demo)', sandboxName: name.trim() }, log: mockLog(args) };
+  }
+  return exec(args, recordResult, 5 * 60_000);
+}
+
+export async function orgInsights(target: string): Promise<ActionResult<OrgInsights>> {
+  const args = commands.query(target, LICENSES_SOQL);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: { licenses: structuredClone(mockLicenses), inactiveUsers: 3, activeUsers: 22 },
+      log: mockLog(args),
+    };
+  }
+  const [licenses, inactive, active] = await Promise.all([
+    query(target, LICENSES_SOQL),
+    query(target, INACTIVE_USERS_SOQL),
+    query(target, 'SELECT Id FROM User WHERE IsActive = true LIMIT 2000'),
+  ]);
+  if (!licenses.ok) return { ok: false, error: licenses.error, log: licenses.log };
+  return {
+    ok: true,
+    data: {
+      licenses: licenses.data?.records ?? [],
+      inactiveUsers: inactive.data?.totalSize ?? 0,
+      activeUsers: active.data?.totalSize ?? 0,
+    },
+    log: licenses.log,
+  };
+}
+
+/** One GET to GitHub on startup; no telemetry, failures are silent. */
+export async function checkUpdate(): Promise<UpdateInfo | null> {
+  if (MOCK) return null;
+  try {
+    const current = app.getVersion();
+    const res = await fetch(
+      'https://api.github.com/repos/Sahildholpuria/orgdesk/releases/latest',
+      {
+        headers: { 'User-Agent': 'OrgDesk', Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(5000),
+      });
+    if (!res.ok) return null;
+    const data = await res.json() as { tag_name?: string; html_url?: string };
+    const latest = (data.tag_name ?? '').replace(/^v/i, '');
+    if (!latest || compareVersions(latest, current) <= 0) return null;
+    return {
+      current, latest,
+      url: data.html_url ?? 'https://github.com/Sahildholpuria/orgdesk/releases',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- v0.5.0 Phase B ---------- */
+
+async function describeFields(target: string, objectName: string) {
+  const res = await describeObject(target, objectName);
+  return res;
+}
+
+function copyWhere(where: string): string {
+  const w = where.trim();
+  return w ? ` WHERE ${w}` : '';
+}
+
+export async function copyCheck(
+  source: string, target: string, objectName: string, where: string, limit: number,
+): Promise<ActionResult<CopyCheck>> {
+  const args = commands.query(source, `SELECT Id FROM ${objectName.trim()}`);
+  const bad = validateApiName(objectName) ?? validateWhere(where) ??
+    (source === target ? 'Source and target org must be different.' : null) ??
+    (!Number.isInteger(limit) || limit < 1 || limit > 10000
+      ? 'Limit must be 1–10000.' : null);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: {
+        sourceCount: 3, targetCount: 2, existingIds: ['001000000000001'],
+        fields: ['Name', 'Industry', 'AnnualRevenue'],
+      },
+      log: mockLog(args),
+    };
+  }
+  const desc = await describeFields(source, objectName.trim());
+  if (!desc.ok || !desc.data) return { ok: false, error: desc.error, log: desc.log };
+  const fields = copyableFields(desc.data.fields);
+  const src = await query(source,
+    `SELECT Id FROM ${objectName.trim()}${copyWhere(where)} LIMIT ${limit}`);
+  if (!src.ok || !src.data) return { ok: false, error: src.error, log: src.log };
+  const ids = src.data.records.map((r) => String(r.Id));
+  const tgt = await query(target, `SELECT Id FROM ${objectName.trim()} LIMIT 10000`);
+  const targetIds = new Set((tgt.data?.records ?? []).map((r) => String(r.Id)));
+  return {
+    ok: true,
+    data: {
+      sourceCount: ids.length,
+      targetCount: tgt.data?.totalSize ?? targetIds.size,
+      existingIds: ids.filter((id) => targetIds.has(id)),
+      fields,
+    },
+    log: src.log,
+  };
+}
+
+export async function copyRecords(
+  source: string, target: string, objectName: string, where: string,
+  limit: number, mode: 'insert' | 'upsert-id',
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = mode === 'insert'
+    ? commands.importBulk(target, objectName.trim(), '<temp-file>')
+    : commands.upsertBulk(target, objectName.trim(), '<temp-file>', 'Id');
+  const bad = validateApiName(objectName) ?? validateWhere(where) ??
+    (source === target ? 'Source and target org must be different.' : null) ??
+    (!Number.isInteger(limit) || limit < 1 || limit > 10000
+      ? 'Limit must be 1–10000.' : null);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: { status: 'Succeeded (demo)', numberRecordsProcessed: 3, numberRecordsFailed: 0 },
+      log: mockLog(args),
+    };
+  }
+  const desc = await describeFields(source, objectName.trim());
+  if (!desc.ok || !desc.data) return { ok: false, error: desc.error, log: desc.log };
+  const fields = copyableFields(desc.data.fields);
+  const select = mode === 'upsert-id' ? ['Id', ...fields] : fields;
+  const src = await query(source,
+    `SELECT ${select.join(', ')} FROM ${objectName.trim()}${copyWhere(where)} LIMIT ${limit}`);
+  if (!src.ok || !src.data) return { ok: false, error: src.error, log: src.log };
+  if (!src.data.records.length)
+    return { ok: false, error: 'No source records matched.', log: src.log };
+  const rows = src.data.records.map((rec) => {
+    const out: Record<string, unknown> = {};
+    for (const f of select) {
+      const v = rec[f];
+      out[f] = v === null || v === undefined || typeof v === 'object' ? '' : v;
+    }
+    return out;
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'orgdesk-'));
+  const file = join(dir, 'copy.csv');
+  try {
+    await writeFile(file, recordsToCsv(rows), 'utf8');
+    const realArgs = mode === 'insert'
+      ? commands.importBulk(target, objectName.trim(), file)
+      : commands.upsertBulk(target, objectName.trim(), file, 'Id');
+    return await exec(realArgs, recordResult, 20 * 60_000);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function backupAll(
+  target: string, folder: string,
+): Promise<ActionResult<BackupAllResult>> {
+  const args = commands.listObjects(target);
+  if (!folder.trim()) return invalid('Choose a backup folder first.', args);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const dest = join(folder, `orgdesk-backup-${stamp}`);
+  if (MOCK) {
+    const manifest = buildBackupManifest(target, [
+      { name: 'Account', count: 3, file: 'Account.csv' },
+      { name: 'Contact', count: 5, file: 'Contact.csv' },
+    ], []);
+    return { ok: true, data: { folder: dest, manifest }, log: mockLog(args) };
+  }
+  try {
+    if (!statSync(folder).isDirectory()) return invalid('That folder does not exist.', args);
+  } catch { return invalid('That folder does not exist.', args); }
+  const listed = await listObjects(target);
+  if (!listed.ok || !listed.data)
+    return { ok: false, error: listed.error, log: listed.log };
+  await mkdir(dest, { recursive: true });
+  const objects: BackupAllResult['manifest']['objects'] = [];
+  const errors: string[] = [];
+  let lastLog = listed.log;
+  for (const name of listed.data) {
+    const res = await query(target, `SELECT FIELDS(ALL) FROM ${name} LIMIT 2000`);
+    lastLog = res.log;
+    if (!res.ok || !res.data) { errors.push(`${name}: ${res.error ?? 'query failed'}`); continue; }
+    if (!res.data.records.length) continue;
+    await writeFile(join(dest, `${name}.csv`), recordsToCsv(res.data.records), 'utf8');
+    objects.push({ name, count: res.data.records.length, file: `${name}.csv` });
+  }
+  const manifest = buildBackupManifest(target, objects, errors);
+  await writeFile(join(dest, 'backup.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  return { ok: objects.length > 0, data: { folder: dest, manifest },
+    error: objects.length ? undefined : 'No objects could be backed up.', log: lastLog };
+}
+
+export async function backupHistory(
+  folder: string,
+): Promise<ActionResult<BackupHistoryEntry[]>> {
+  const args = ['backup', 'history', folder];
+  if (!folder.trim()) return invalid('Choose a folder first.', args);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: [{
+        folder: join(folder, 'orgdesk-backup-demo'),
+        manifest: buildBackupManifest('UAT',
+          [{ name: 'Account', count: 3, file: 'Account.csv' }], []),
+      }],
+      log: mockLog(args),
+    };
+  }
+  const entries: BackupHistoryEntry[] = [];
+  const check = async (dir: string) => {
+    try {
+      const raw = await readFile(join(dir, 'backup.json'), 'utf8');
+      entries.push({ folder: dir, manifest: JSON.parse(raw) });
+    } catch { /* not a backup folder */ }
+  };
+  await check(folder);
+  try {
+    for (const name of await readdir(folder)) await check(join(folder, name));
+  } catch {
+    return invalid('That folder could not be read.', args);
+  }
+  entries.sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt));
+  return { ok: true, data: entries, log: mockLog(args) };
+}
+
+async function readBackupCsv(
+  backupFolder: string, objectName: string,
+): Promise<{ file: string; rows: number } | null> {
+  const file = join(backupFolder, `${objectName.trim()}.csv`);
+  try {
+    const text = await readFile(file, 'utf8');
+    return { file, rows: Math.max(0, text.trim().split(/\r?\n/).length - 1) };
+  } catch { return null; }
+}
+
+export async function restoreCheck(
+  target: string, backupFolder: string, objectName: string,
+): Promise<ActionResult<RestoreCheck>> {
+  const args = commands.query(target, `SELECT Id FROM ${objectName.trim()}`);
+  const bad = validateApiName(objectName) ??
+    (!backupFolder.trim() ? 'Choose a backup folder first.' : null);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { backupCount: 3, orgCount: 2 }, log: mockLog(args) };
+  }
+  const csv = await readBackupCsv(backupFolder, objectName);
+  if (!csv) return invalid(`No ${objectName.trim()}.csv in that backup folder.`, args);
+  const org = await query(target, `SELECT Id FROM ${objectName.trim()} LIMIT 10000`);
+  if (!org.ok) return { ok: false, error: org.error, log: org.log };
+  return {
+    ok: true,
+    data: { backupCount: csv.rows, orgCount: org.data?.totalSize ?? 0 },
+    log: org.log,
+  };
+}
+
+export async function restoreBackup(
+  target: string, backupFolder: string, objectName: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.upsertBulk(target, objectName.trim(), '<backup-file>', 'Id');
+  const bad = validateApiName(objectName) ??
+    (!backupFolder.trim() ? 'Choose a backup folder first.' : null);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'Restored (demo)', numberRecordsProcessed: 3 }, log: mockLog(args) };
+  }
+  const csv = await readBackupCsv(backupFolder, objectName);
+  if (!csv) return invalid(`No ${objectName.trim()}.csv in that backup folder.`, args);
+  return exec(commands.upsertBulk(target, objectName.trim(), csv.file, 'Id'),
+    recordResult, 20 * 60_000);
+}
+
+export async function healthCheck(
+  target: string,
+): Promise<ActionResult<HealthFinding[]>> {
+  const args = commands.query(target, INACTIVE_USERS_SOQL);
+  if (MOCK) return { ok: true, data: structuredClone(mockHealth), log: mockLog(args) };
+  const [inactive, powerful, limits, failed, coverage, insights] = await Promise.all([
+    query(target, INACTIVE_USERS_SOQL),
+    query(target,
+      'SELECT AssigneeId FROM PermissionSetAssignment WHERE ' +
+      '(PermissionSet.PermissionsModifyAllData = true OR ' +
+      'PermissionSet.PermissionsViewAllData = true) LIMIT 2000'),
+    orgLimits(target),
+    query(target,
+      "SELECT Id FROM AsyncApexJob WHERE Status = 'Failed' " +
+      'AND CreatedDate = LAST_N_DAYS:7 LIMIT 2000'),
+    query(target, 'SELECT PercentCovered FROM ApexOrgWideCoverage LIMIT 1', true),
+    orgInsights(target),
+  ]);
+  const findings = buildHealthFindings({
+    inactiveUsers: inactive.data?.totalSize ?? 0,
+    powerfulUsers: new Set((powerful.data?.records ?? [])
+      .map((r) => String(r.AssigneeId))).size,
+    limitsOver80: (limits.data ?? [])
+      .filter((l) => l.max > 0 && ((l.max - l.remaining) / l.max) * 100 > 80)
+      .map((l) => ({ name: l.name, usedPct: ((l.max - l.remaining) / l.max) * 100 })),
+    failedJobs7d: failed.data?.totalSize ?? 0,
+    coveragePct: typeof coverage.data?.records[0]?.PercentCovered === 'number'
+      ? coverage.data.records[0].PercentCovered as number : null,
+    fullLicenses: (insights.data?.licenses ?? [])
+      .filter((l) => Number(l.TotalLicenses) > 0 &&
+        Number(l.UsedLicenses) >= Number(l.TotalLicenses))
+      .map((l) => String(l.Name)),
+  });
+  return { ok: true, data: findings, log: inactive.log };
+}
+
+async function listFilesRecursive(root: string, base = ''): Promise<string[]> {
+  const out: string[] = [];
+  let names: string[] = [];
+  try { names = await readdir(join(root, base)); } catch { return out; }
+  for (const name of names) {
+    const rel = base ? `${base}/${name}` : name;
+    try {
+      if (statSync(join(root, rel)).isDirectory())
+        out.push(...await listFilesRecursive(root, rel));
+      else out.push(rel);
+    } catch { /* skip unreadable */ }
+  }
+  return out;
+}
+
+export async function compareDeploy(
+  target: string, projectDir: string, sourceDir: string, metadata: string,
+): Promise<ActionResult<CompareResult>> {
+  const meta = metadata.trim() || 'ApexClass,ApexTrigger,LightningComponentBundle';
+  const args = commands.retrieve(target,
+    { projectDir: '<temp>', sourceDir: 'force-app', metadata: meta });
+  if (!projectDir.trim()) return invalid('Choose your Salesforce project folder first.', args);
+  const bad = validateRelativePath(sourceDir.trim() || 'force-app');
+  if (bad) return invalid(bad, args);
+  if (MOCK) return { ok: true, data: structuredClone(mockCompare), log: mockLog(args) };
+  const dir = await mkdtemp(join(tmpdir(), 'orgdesk-compare-'));
+  try {
+    await mkdir(join(dir, 'force-app'), { recursive: true });
+    await writeFile(join(dir, 'sfdx-project.json'), JSON.stringify({
+      packageDirectories: [{ path: 'force-app', default: true }],
+      namespace: '', sourceApiVersion: '62.0',
+    }), 'utf8');
+    const res = await retrieve(target,
+      { projectDir: dir, sourceDir: 'force-app', metadata: meta });
+    if (!res.ok) return { ok: false, error: res.error, log: res.log };
+    const localRoot = join(projectDir, sourceDir.trim() || 'force-app');
+    const orgRoot = join(dir, 'force-app');
+    const [localFiles, orgFiles] = await Promise.all([
+      listFilesRecursive(localRoot), listFilesRecursive(orgRoot),
+    ]);
+    const localSet = new Set(localFiles); const orgSet = new Set(orgFiles);
+    const different: CompareResult['different'] = [];
+    for (const file of localFiles.filter((f) => orgSet.has(f))) {
+      if (different.length >= 20) break;
+      try {
+        const [a, b] = await Promise.all([
+          readFile(join(localRoot, file), 'utf8'),
+          readFile(join(orgRoot, file), 'utf8'),
+        ]);
+        if (a !== b) different.push({ file, diff: simpleDiff(a, b) });
+      } catch { /* binary/unreadable: skip diff */ }
+    }
+    return {
+      ok: true,
+      data: {
+        onlyLocal: localFiles.filter((f) => !orgSet.has(f)).slice(0, 100),
+        onlyOrg: orgFiles.filter((f) => !localSet.has(f)).slice(0, 100),
+        different,
+      },
+      log: res.log,
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function getRecord(
+  target: string, objectName: string, id: string,
+): Promise<ActionResult<RecordDetail>> {
+  const args = commands.query(target, `SELECT FIELDS(ALL) FROM ${objectName.trim()}`);
+  const bad = validateApiName(objectName) ?? validateRecordId(id);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: {
+        objectName: objectName.trim(),
+        record: {
+          Id: id, Name: 'Acme Corporation', Industry: 'Manufacturing',
+          AnnualRevenue: 5000000, Description: 'Demo record',
+          CreatedDate: '2026-11-01T10:00:00.000Z',
+        },
+        editableFields: ['Name', 'Industry', 'AnnualRevenue', 'Description'],
+      },
+      log: mockLog(args),
+    };
+  }
+  const [desc, found] = await Promise.all([
+    describeObject(target, objectName.trim()),
+    query(target,
+      `SELECT FIELDS(ALL) FROM ${objectName.trim()} WHERE Id = '${id.trim()}' LIMIT 1`),
+  ]);
+  if (!found.ok || !found.data?.records.length)
+    return { ok: false, error: found.error ?? 'Record not found.', log: found.log };
+  return {
+    ok: true,
+    data: {
+      objectName: objectName.trim(),
+      record: found.data.records[0],
+      editableFields: desc.data ? editableFields(desc.data.fields) : [],
+    },
+    log: found.log,
+  };
+}
+
+export async function updateRecordFields(
+  target: string, objectName: string, id: string, values: Record<string, string>,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const entries = Object.entries(values);
+  const args = commands.updateRecord(target, objectName.trim(), id.trim(), '<values>');
+  const bad = validateApiName(objectName) ?? validateRecordId(id) ??
+    (!entries.length ? 'No changes to save.' : null) ??
+    entries.map(([f]) => validateApiName(f, 'Field name')).find(Boolean) ??
+    (entries.some(([, v]) => v.length > 2000 || /[\r\n]/.test(v))
+      ? 'Values must be single-line and under 2000 characters.' : null);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'Updated (demo)', fields: entries.map(([f]) => f) }, log: mockLog(args) };
+  }
+  const valueText = entries
+    .map(([f, v]) => `${f}='${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`)
+    .join(' ');
+  return exec(commands.updateRecord(target, objectName.trim(), id.trim(), valueText),
+    recordResult);
 }

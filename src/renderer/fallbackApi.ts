@@ -1,8 +1,10 @@
 import {
-  mockCodeAnalyzer, mockDescribe, mockGraphql, mockJobs, mockLimits, mockLogBody,
-  mockLogs, mockObjects, mockOrgs, mockPackages, mockQuery, mockSandboxes,
-  mockTestResult, mockUsers,
+  mockCodeAnalyzer, mockCompare, mockDeployments, mockDescribe, mockDevHubPackages,
+  mockGraphql, mockHealth, mockJobs, mockLicenses, mockLimits, mockLogBody,
+  mockLogs, mockObjects, mockOrgs, mockPackageVersions, mockPackages, mockPermSets,
+  mockQuery, mockSandboxes, mockTestResult, mockUsers,
 } from '../main/mock';
+import { buildBackupManifest } from '../shared/sfCore';
 import type { ActionResult, LoginRequest, Org, OrgDeskApi } from '../shared/types';
 
 /**
@@ -96,8 +98,8 @@ export const fallbackApi: OrgDeskApi = {
   graphql: async (target) => result(structuredClone(mockGraphql), `sf api request graphql --target-org ${target}`),
   listSandboxes: async (target) =>
     result(structuredClone(mockSandboxes), `sf data query --use-tooling-api --target-org ${target} (SandboxInfo)`),
-  createSandbox: async (target, name, licenseType) => result(
-    { status: 'Started (demo)', sandboxName: name, licenseType },
+  createSandbox: async (target, name, licenseType, sourceSandboxName) => result(
+    { status: 'Started (demo)', sandboxName: name, licenseType, sourceSandboxName },
     `sf org create sandbox --name ${name} --license-type ${licenseType} --target-org ${target}`),
   deleteSandbox: async (sandboxTarget) => result(
     { status: 'Deleted (demo)', sandbox: sandboxTarget },
@@ -109,4 +111,99 @@ export const fallbackApi: OrgDeskApi = {
   backup: async (target, folder, objects, includeMetadata) => result(
     { files: objects.map((o) => `${folder}/${o}.csv`), metadataRetrieved: includeMetadata, errors: [] },
     `sf data query --target-org ${target} (backup)`),
+  createScratch: async (devHub, alias, edition, days) => {
+    state = [...state.filter((o) => o.alias !== alias), {
+      target: alias, alias, username: `test-${alias.toLowerCase()}@example.com`,
+      kind: 'scratch', connectedStatus: 'Active', isDefault: false,
+      isDefaultDevHub: false, isDevHub: false, isSandbox: false,
+      expirationDate: new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10),
+      edition: edition === 'developer' ? 'Developer Edition' : 'Enterprise Edition',
+    }];
+    return result(structuredClone(state),
+      `sf org create scratch --target-dev-hub ${devHub} --edition ${edition} --alias ${alias}`);
+  },
+  deleteScratch: async (target) => {
+    state = state.filter((o) => o.target !== target);
+    return result(structuredClone(state), `sf org delete scratch --target-org ${target}`);
+  },
+  cleanScratch: async () => {
+    state = state.filter((o) => o.kind !== 'scratch' || !o.expirationDate ||
+      new Date(o.expirationDate) >= new Date());
+    return result(structuredClone(state), 'sf org list --clean --no-prompt');
+  },
+  deleteRecords: async (target, objectName, ids) => result(
+    { status: 'Succeeded (demo)', numberRecordsProcessed: ids.length },
+    `sf data delete bulk --sobject ${objectName} --target-org ${target}`),
+  deleteLogs: async (target, ids) => result({ deleted: ids.length },
+    `sf data delete record --use-tooling-api --sobject ApexLog --target-org ${target}`),
+  enableLogging: async (target, _userId, minutes) => result(
+    { status: 'Logging on (demo)', minutes },
+    `sf data create record --use-tooling-api --sobject TraceFlag --target-org ${target}`),
+  abortJob: async (target, jobId) => result({ success: true },
+    `sf apex run --target-org ${target} (System.abortJob('${jobId}'))`),
+  listDeployments: async (target) => result(structuredClone(mockDeployments),
+    `sf data query --use-tooling-api --target-org ${target} (DeployRequest)`),
+  cancelDeployment: async (target, jobId) => result({ status: 'Canceling (demo)' },
+    `sf project deploy cancel --job-id ${jobId} --target-org ${target}`),
+  freezeUser: async (target, userId, frozen) => result({ userId, isFrozen: frozen },
+    `sf data update record --sobject UserLogin --target-org ${target}`),
+  generatePassword: async (target, username) => result(
+    { username, password: 'Demo-Password-123!' },
+    `sf org generate password --target-org ${target} --on-behalf-of ${username}`),
+  listPermSets: async (target) => result(structuredClone(mockPermSets),
+    `sf data query --target-org ${target} (PermissionSetAssignment)`),
+  assignPermSet: async (target, _userId, name) => result(
+    { status: 'Assigned (demo)', permissionSet: name },
+    `sf data create record --sobject PermissionSetAssignment --target-org ${target}`),
+  removePermSet: async (target) => result({ status: 'Removed (demo)' },
+    `sf data delete record --sobject PermissionSetAssignment --target-org ${target}`),
+  installPackage: async (target, packageId) => result(
+    { status: 'SUCCESS (demo)', packageId },
+    `sf package install --package ${packageId} --target-org ${target}`),
+  listDevHubPackages: async (target) => result(structuredClone(mockDevHubPackages),
+    `sf package list --target-dev-hub ${target}`),
+  listPackageVersions: async (target) => result(structuredClone(mockPackageVersions),
+    `sf package version list --target-dev-hub ${target}`),
+  refreshSandbox: async (target, name) => result(
+    { status: 'Refresh started (demo)', sandboxName: name },
+    `sf org refresh sandbox --name ${name} --target-org ${target}`),
+  orgInsights: async (target) => result(
+    { licenses: structuredClone(mockLicenses), inactiveUsers: 3, activeUsers: 22 },
+    `sf data query --target-org ${target} (UserLicense)`),
+  checkUpdate: async () => null,
+  copyCheck: async (source, _target, objectName) => result(
+    { sourceCount: 3, targetCount: 2, existingIds: ['001000000000001'],
+      fields: ['Name', 'Industry', 'AnnualRevenue'] },
+    `sf data query --target-org ${source} (${objectName})`),
+  copyRecords: async (_source, target, objectName) => result(
+    { status: 'Succeeded (demo)', numberRecordsProcessed: 3, numberRecordsFailed: 0 },
+    `sf data import bulk --sobject ${objectName} --target-org ${target}`),
+  backupAll: async (target, folder) => result(
+    { folder: `${folder}/orgdesk-backup-demo`,
+      manifest: buildBackupManifest(target,
+        [{ name: 'Account', count: 3, file: 'Account.csv' }], []) },
+    `sf sobject list --target-org ${target} (backup all)`),
+  backupHistory: async (folder) => result(
+    [{ folder: `${folder}/orgdesk-backup-demo`,
+       manifest: buildBackupManifest('UAT',
+         [{ name: 'Account', count: 3, file: 'Account.csv' }], []) }],
+    'backup history (demo)'),
+  restoreCheck: async (target, _folder, objectName) => result(
+    { backupCount: 3, orgCount: 2 },
+    `sf data query --target-org ${target} (${objectName})`),
+  restoreBackup: async (target, _folder, objectName) => result(
+    { status: 'Restored (demo)', numberRecordsProcessed: 3 },
+    `sf data upsert bulk --sobject ${objectName} --target-org ${target}`),
+  healthCheck: async (target) => result(structuredClone(mockHealth),
+    `sf data query --target-org ${target} (health check)`),
+  compareDeploy: async (target) => result(structuredClone(mockCompare),
+    `sf project retrieve start --target-org ${target} (compare)`),
+  getRecord: async (target, objectName, id) => result(
+    { objectName, record: { Id: id, Name: 'Acme Corporation', Industry: 'Manufacturing',
+        AnnualRevenue: 5000000, Description: 'Demo record' },
+      editableFields: ['Name', 'Industry', 'AnnualRevenue', 'Description'] },
+    `sf data query --target-org ${target} (${objectName} by Id)`),
+  updateRecordFields: async (target, objectName, _id, values) => result(
+    { status: 'Updated (demo)', fields: Object.keys(values) },
+    `sf data update record --sobject ${objectName} --target-org ${target}`),
 };

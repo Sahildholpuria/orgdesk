@@ -474,3 +474,89 @@ button.refresh-status:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1
 .file-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .file-list code { overflow-wrap: anywhere; }
 .card select { width: auto; flex: 0 1 220px; }
+
+/* v0.5.0 additions — existing SLDS tokens only */
+.sidebar-tools { flex-wrap: nowrap; }
+.sidebar-tools button {
+  flex: 1 1 0; min-width: 0; white-space: nowrap; min-height: 28px;
+  padding: 4px 6px; font-size: 12.5px;
+  background: rgba(255, 255, 255, 0.08); color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.sidebar-tools button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.sidebar-footer .file-button {
+  flex: 1 1 0; min-width: 0; white-space: nowrap; text-align: center;
+  padding: 5px 8px; min-height: 28px; font-size: 12.5px; margin: 0;
+  border: 1px solid var(--border-strong); border-radius: 4px;
+  color: var(--text); cursor: pointer; overflow: hidden; text-overflow: ellipsis;
+}
+button.link {
+  border: none; background: transparent; padding: 0; min-height: 0;
+  color: var(--accent); font-size: inherit;
+}
+button.link:hover:not(:disabled) { text-decoration: underline; background: transparent; }
+tr.selected-row { background: var(--accent-light, rgba(1, 118, 211, 0.12)); }
+.users-table tr { cursor: pointer; }
+.finding { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.finding.high strong { color: #ba0517; }
+.finding.medium strong { color: #b25e09; }
+:root[data-theme='dark'] .finding.high strong { color: #fe8a8a; }
+:root[data-theme='dark'] .finding.medium strong { color: #fe9339; }
+.object-chip { display: inline-flex; align-items: center; gap: 2px; }
+.object-chip input[type='checkbox'] {
+  width: 15px; height: 15px; min-height: 0; accent-color: var(--accent);
+}
+.diagram-wrap {
+  overflow: auto; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--panel-solid); max-height: 560px;
+}
+.settings-tabs {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 2px 12px; margin-bottom: 12px;
+}
+.command-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 9;
+  padding: 6px 14px; font-size: 12.5px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  background: #032d42; color: #d8edff; border-top: 1px solid var(--border-strong);
+}
+.palette-overlay { align-items: start; }
+.palette { width: min(560px, 100%); margin-top: 8dvh; }
+.palette-list { display: grid; gap: 2px; margin-top: 10px; max-height: 50dvh; overflow-y: auto; }
+.palette-list button {
+  display: flex; justify-content: space-between; gap: 12px; text-align: left;
+  border: none; background: transparent; min-height: 32px; padding: 6px 10px;
+}
+.palette-list button.active { background: var(--accent); color: #ffffff; }
+.palette-list button.active .muted { color: #d8edff; }
+
+/* syntax highlighting overlay editor */
+.code-editor { position: relative; }
+.code-editor pre, .code-editor textarea {
+  font-family: Consolas, Menlo, Monaco, monospace; font-size: 13px;
+  line-height: 1.5; padding: 7px 12px; margin: 0;
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+}
+.code-editor pre {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  border: 1px solid transparent; color: var(--text);
+}
+.code-editor textarea {
+  position: relative; background: transparent; color: transparent;
+  caret-color: var(--text);
+}
+.code-editor textarea::selection { background: rgba(1, 118, 211, 0.3); }
+.tok-keyword { color: #0176d3; font-weight: 700; }
+.tok-string { color: #2e844a; }
+.tok-number { color: #b25e09; }
+.tok-comment { color: #706e6b; font-style: italic; }
+:root[data-theme='dark'] .tok-keyword { color: #7dd3fc; }
+:root[data-theme='dark'] .tok-string { color: #91db8b; }
+:root[data-theme='dark'] .tok-number { color: #fe9339; }
+.sidebar-footer .file-button {
+  color: #ffffff; border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+}
+td input[type='checkbox'] {
+  width: 16px; height: 16px; min-height: 0; accent-color: var(--accent);
+}

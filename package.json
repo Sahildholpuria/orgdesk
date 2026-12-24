@@ -38,7 +38,8 @@
   },
   "dependencies": {
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "xlsx": "^0.18.5"
   },
   "description": "OrgDesk \u2014 a friendly desktop GUI for the Salesforce CLI (sf) on macOS and Windows. Manage production, sandbox and scratch orgs without the terminal.",
   "devDependencies": {
@@ -75,5 +76,5 @@
     "typecheck": "tsc --noEmit",
     "icon": "node scripts/generate-icon.mjs"
   },
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

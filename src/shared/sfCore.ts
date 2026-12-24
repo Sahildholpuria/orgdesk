@@ -1,4 +1,4 @@
-import type { ApexTestResult, CodeViolation, DebugLog, DeployRequest, InstalledPackage, LoginRequest, Org, OrgKind, OrgLimit, RetrieveRequest, SandboxLicenseType, SchemaObject } from './types';
+import type { ApexTestResult, CodeViolation, DebugLog, DeployRequest, InstalledPackage, LoginRequest, Org, OrgKind, OrgLimit, RetrieveRequest, SandboxLicenseType, SchemaField, SchemaObject, ScratchEdition, HealthFinding, BackupManifest } from './types';
 
 /**
  * Pure, testable core: command construction, org-list parsing and redaction.
@@ -106,8 +106,9 @@ export const commands = {
   logout: (target: string) => [
     'org', 'logout', '--target-org', target, '--no-prompt', '--json',
   ],
-  query: (target: string, soql: string) => [
-    'data', 'query', '--target-org', target, '--query', soql, '--json',
+  query: (target: string, soql: string, tooling = false) => [
+    'data', 'query', ...(tooling ? ['--use-tooling-api'] : []),
+    '--target-org', target, '--query', soql, '--json',
   ],
   apex: (target: string, file: string) => [
     'apex', 'run', '--target-org', target, '--file', file, '--json',
@@ -162,8 +163,10 @@ export const commands = {
   graphql: (target: string, bodyFile: string) => [
     'api', 'request', 'graphql', '--target-org', target, '--body', bodyFile,
   ],
-  createSandbox: (target: string, name: string, licenseType: SandboxLicenseType) => [
+  createSandbox: (target: string, name: string, licenseType: SandboxLicenseType,
+    sourceSandboxName?: string) => [
     'org', 'create', 'sandbox', '--name', name, '--license-type', licenseType,
+    ...(sourceSandboxName ? ['--source-sandbox-name', sourceSandboxName] : []),
     '--target-org', target, '--async', '--no-prompt', '--json',
   ],
   // NOTE: delete has no --name flag; --target-org is the sandbox's own
@@ -176,6 +179,59 @@ export const commands = {
     'code-analyzer', 'run', '--target', targetPath, '--output-file', outputFile,
   ],
   installCodeAnalyzer: () => ['plugins', 'install', '@salesforce/plugin-code-analyzer'],
+  // Edition values are lowercase in the CLI (developer/enterprise/...).
+  createScratch: (devHub: string, alias: string, edition: ScratchEdition, days: number) => [
+    'org', 'create', 'scratch', '--target-dev-hub', devHub, '--edition', edition,
+    '--duration-days', String(days), '--alias', alias, '--wait', '10', '--json',
+  ],
+  deleteScratch: (target: string) => [
+    'org', 'delete', 'scratch', '--target-org', target, '--no-prompt', '--json',
+  ],
+  // --clean prompts unless --no-prompt is given.
+  cleanScratch: () => ['org', 'list', '--clean', '--no-prompt', '--json'],
+  deleteBulk: (target: string, objectName: string, file: string) => [
+    'data', 'delete', 'bulk', '--sobject', objectName, '--file', file,
+    '--line-ending', 'LF', '--wait', '10', '--target-org', target, '--json',
+  ],
+  deleteRecord: (target: string, sobject: string, id: string, tooling = false) => [
+    'data', 'delete', 'record', ...(tooling ? ['--use-tooling-api'] : []),
+    '--sobject', sobject, '--record-id', id, '--target-org', target, '--json',
+  ],
+  createRecord: (target: string, sobject: string, values: string, tooling = false) => [
+    'data', 'create', 'record', ...(tooling ? ['--use-tooling-api'] : []),
+    '--sobject', sobject, '--values', values, '--target-org', target, '--json',
+  ],
+  updateRecord: (target: string, sobject: string, id: string, values: string) => [
+    'data', 'update', 'record', '--sobject', sobject, '--record-id', id,
+    '--values', values, '--target-org', target, '--json',
+  ],
+  cancelDeploy: (target: string, jobId: string) => [
+    'project', 'deploy', 'cancel', '--job-id', jobId, '--target-org', target, '--json',
+  ],
+  // Scratch-org oriented: --on-behalf-of must be a locally created user.
+  // Length/complexity floors are 20 / 3 in current CLI versions.
+  generatePassword: (target: string, username: string) => [
+    'org', 'generate', 'password', '--target-org', target,
+    '--on-behalf-of', username, '--length', '20', '--complexity', '5', '--json',
+  ],
+  installPackage: (target: string, packageId: string) => [
+    'package', 'install', '--package', packageId, '--target-org', target,
+    '--wait', '10', '--json',
+  ],
+  packageList: (devHub: string) => [
+    'package', 'list', '--target-dev-hub', devHub, '--json',
+  ],
+  packageVersionList: (devHub: string) => [
+    'package', 'version', 'list', '--target-dev-hub', devHub, '--json',
+  ],
+  refreshSandbox: (target: string, name: string) => [
+    'org', 'refresh', 'sandbox', '--name', name, '--target-org', target,
+    '--async', '--json',
+  ],
+  importBulk: (target: string, objectName: string, file: string) => [
+    'data', 'import', 'bulk', '--sobject', objectName, '--file', file,
+    '--line-ending', 'LF', '--wait', '10', '--target-org', target, '--json',
+  ],
 } as const;
 
 export const USERS_SOQL =
@@ -187,6 +243,17 @@ export const ASYNC_JOBS_SOQL =
 export const SCHEDULED_JOBS_SOQL =
   'SELECT Id, CronJobDetail.Name, State, NextFireTime, PreviousFireTime ' +
   'FROM CronTrigger ORDER BY NextFireTime LIMIT 100';
+export const DEPLOYMENTS_SOQL =
+  'SELECT Id, Status, CreatedDate, CreatedById, NumberComponentsTotal, ' +
+  'NumberComponentsDeployed, NumberTestErrors FROM DeployRequest ' +
+  'ORDER BY CreatedDate DESC LIMIT 25';
+export const LICENSES_SOQL =
+  'SELECT Id, Name, TotalLicenses, UsedLicenses, Status FROM UserLicense ORDER BY Name';
+export const INACTIVE_USERS_SOQL =
+  "SELECT Id FROM User WHERE IsActive = true AND UserType = 'Standard' " +
+  'AND (LastLoginDate < LAST_N_DAYS:90 OR LastLoginDate = null) LIMIT 2000';
+export const DEBUG_LEVEL_SOQL =
+  "SELECT Id, DeveloperName FROM DebugLevel WHERE DeveloperName = 'SFDC_DevConsole' LIMIT 1";
 export const SANDBOXES_SOQL =
   'SELECT Id, SandboxName, LicenseType, Status, CreatedDate FROM SandboxInfo ' +
   'ORDER BY SandboxName';
@@ -292,6 +359,49 @@ export function validateRelativePath(raw: string): string | null {
   return null;
 }
 
+/** Salesforce record IDs are 15 or 18 alphanumeric characters. */
+export function validateRecordId(raw: string, what = 'Record ID'): string | null {
+  return /^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$/.test(raw.trim())
+    ? null : `${what} does not look like a Salesforce ID.`;
+}
+
+/** Subscriber package version IDs start with 04t. */
+export function validatePackageId(raw: string): string | null {
+  const v = raw.trim();
+  if (!/^04t[A-Za-z0-9]{12}([A-Za-z0-9]{3})?$/.test(v))
+    return 'Enter a package version ID starting with 04t (15 or 18 characters).';
+  return null;
+}
+
+export function validateUsername(raw: string): string | null {
+  const v = raw.trim();
+  if (!v || v.length > 80 || /[\s;|&$`<>'"]/.test(v))
+    return 'Enter a valid Salesforce username.';
+  return null;
+}
+
+/** Object name from a SOQL FROM clause (for delete-selected). */
+export function parseFromObject(soql: string): string | null {
+  const m = /\bFROM\s+([A-Za-z][A-Za-z0-9_]*)/i.exec(soql);
+  return m ? m[1] : null;
+}
+
+/** Escape a value for a single-quoted SOQL string literal. */
+export function soqlEscape(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+/** -1 / 0 / 1 semver-ish comparison (leading v ignored). */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
 export function parseObjectList(payload: unknown): string[] {
   const result = (payload as RawOrg | undefined)?.result;
   if (Array.isArray(result))
@@ -314,6 +424,9 @@ export function parseDescribe(payload: unknown, fallbackName: string): SchemaObj
         ? (f.referenceTo as unknown[]).join(', ') || undefined
         : undefined,
       custom: f.custom === true,
+      updateable: f.updateable === true,
+      createable: f.createable === true,
+      calculated: f.calculated === true,
     })).filter((f) => f.name),
   };
 }
@@ -533,4 +646,122 @@ export function resolveWindowsSf(
     }
   }
   return out;
+}
+
+
+/** Fields safe to copy/insert: no Id, audit, formula or read-only fields. */
+const AUDIT_FIELDS = new Set([
+  'Id', 'CreatedDate', 'CreatedById', 'LastModifiedDate', 'LastModifiedById',
+  'SystemModstamp', 'IsDeleted', 'LastActivityDate', 'LastViewedDate',
+  'LastReferencedDate',
+]);
+export function copyableFields(fields: SchemaField[]): string[] {
+  return fields
+    .filter((f) => !AUDIT_FIELDS.has(f.name) && !f.calculated &&
+      f.createable !== false)
+    .map((f) => f.name);
+}
+export function editableFields(fields: SchemaField[]): string[] {
+  return fields.filter((f) => f.updateable && !AUDIT_FIELDS.has(f.name))
+    .map((f) => f.name);
+}
+
+/** Mermaid erDiagram text for the schema diagram (Copy Mermaid). */
+export function buildMermaid(objects: SchemaObject[]): string {
+  const names = new Set(objects.map((o) => o.name));
+  const lines = ['erDiagram'];
+  for (const obj of objects) {
+    lines.push(`  ${obj.name} {`);
+    for (const f of obj.fields.slice(0, 30))
+      lines.push(`    ${(f.type ?? 'string').replace(/[^A-Za-z]/g, '') || 'string'} ${f.name}`);
+    lines.push('  }');
+    for (const f of obj.fields) {
+      for (const ref of (f.referenceTo ?? '').split(',').map((x) => x.trim())) {
+        if (ref && names.has(ref) && ref !== obj.name)
+          lines.push(`  ${ref} ||--o{ ${obj.name} : "${f.name}"`);
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+export interface HealthInput {
+  inactiveUsers: number;
+  powerfulUsers: number;
+  limitsOver80: { name: string; usedPct: number }[];
+  failedJobs7d: number;
+  coveragePct: number | null;
+  fullLicenses: string[];
+}
+export function buildHealthFindings(input: HealthInput): HealthFinding[] {
+  const out: HealthFinding[] = [];
+  if (input.powerfulUsers > 0) out.push({
+    severity: input.powerfulUsers > 5 ? 'high' : 'medium',
+    title: 'Users with Modify/View All Data',
+    detail: 'Permission sets grant Modify All Data or View All Data. Review who really needs it.',
+    count: input.powerfulUsers,
+  });
+  for (const l of input.limitsOver80) out.push({
+    severity: l.usedPct > 95 ? 'high' : 'medium',
+    title: `Limit ${l.name} at ${Math.round(l.usedPct)}%`,
+    detail: 'This org limit is close to its ceiling.',
+  });
+  if (input.inactiveUsers > 0) out.push({
+    severity: input.inactiveUsers > 10 ? 'medium' : 'low',
+    title: 'Active users not logged in for 90+ days',
+    detail: 'Consider freezing or deactivating them to free licenses.',
+    count: input.inactiveUsers,
+  });
+  if (input.failedJobs7d > 0) out.push({
+    severity: input.failedJobs7d > 20 ? 'medium' : 'low',
+    title: 'Failed async Apex jobs (last 7 days)',
+    detail: 'Check the Jobs tab for the errors.',
+    count: input.failedJobs7d,
+  });
+  if (input.coveragePct !== null && input.coveragePct < 75) out.push({
+    severity: 'medium',
+    title: `Org-wide Apex coverage ${Math.round(input.coveragePct)}%`,
+    detail: 'Below the 75% needed for production deploys.',
+  });
+  for (const name of input.fullLicenses) out.push({
+    severity: 'medium', title: `License "${name}" is full`,
+    detail: 'All licenses of this type are in use.',
+  });
+  if (!out.length) out.push({
+    severity: 'info', title: 'No issues found',
+    detail: 'Users, limits, jobs, coverage and licenses all look healthy.',
+  });
+  const rank = { high: 0, medium: 1, low: 2, info: 3 };
+  return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
+}
+
+export function buildBackupManifest(
+  org: string, objects: BackupManifest['objects'], errors: string[],
+  now = new Date(),
+): BackupManifest {
+  return { createdAt: now.toISOString(), org, objects, errors };
+}
+
+/** Small line diff (LCS-free: common prefix/suffix trimmed, capped). */
+export function simpleDiff(local: string, org: string, maxLines = 120): string {
+  const a = local.split('\n'); const b = org.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length - 1; let endB = b.length - 1;
+  while (endA >= start && endB >= start && a[endA] === b[endB]) { endA--; endB--; }
+  const out: string[] = [];
+  if (start > 0) out.push(`  … ${start} unchanged line(s) …`);
+  for (let i = start; i <= endA && out.length < maxLines; i++) out.push(`- ${a[i]}`);
+  for (let i = start; i <= endB && out.length < maxLines; i++) out.push(`+ ${b[i]}`);
+  if (out.length >= maxLines) out.push('  … diff truncated …');
+  return out.join('\n');
+}
+
+/** WHERE fragments for copy: no statement chaining or comments. */
+export function validateWhere(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (v.length > 500 || /;|--|\/\*/.test(v))
+    return 'WHERE condition cannot contain ; or comments.';
+  return null;
 }
