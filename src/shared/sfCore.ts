@@ -97,7 +97,12 @@ export const commands = {
     args.push('--json');
     return args;
   },
-  open: (target: string) => ['org', 'open', '--target-org', target, '--json'],
+  open: (target: string, destination?: 'setup') => [
+    'org', 'open', '--target-org', target,
+    ...(destination === 'setup'
+      ? ['--path', 'lightning/setup/SetupOneHome/home'] : []),
+    '--json',
+  ],
   display: (target: string) => ['org', 'display', '--target-org', target, '--json'],
   setDefault: (target: string, devHub: boolean) => [
     'config', 'set', '--global', '--json',

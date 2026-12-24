@@ -51,7 +51,8 @@ export const fallbackApi: OrgDeskApi = {
     return result(structuredClone(state), `sf org login web --alias ${req.alias.trim()}`);
   },
   cancelLogin: async () => true,
-  openOrg: async (target) => result(undefined, `sf org open --target-org ${target}`),
+  openOrg: async (target, destination) => result(undefined,
+    `sf org open --target-org ${target}${destination === 'setup' ? ' --path lightning/setup/SetupOneHome/home' : ''}`),
   displayOrg: async (target) =>
     result({ ...(state.find((o) => o.target === target) ?? {}) }, `sf org display --target-org ${target}`),
   setDefault: async (target, devHub) => {

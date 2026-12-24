@@ -1,12 +1,130 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as sf from './sf';
 import type { DeployRequest, LoginRequest, RetrieveRequest, SandboxLicenseType, ScratchEdition } from '../shared/types';
 
+interface WindowState {
+  x?: number; y?: number; width: number; height: number; maximized?: boolean;
+}
+function windowStatePath() {
+  return join(app.getPath('userData'), 'window-state.json');
+}
+function loadWindowState(): WindowState {
+  try {
+    const raw = JSON.parse(readFileSync(windowStatePath(), 'utf8'));
+    const num = (v: unknown, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+    return {
+      x: typeof raw.x === 'number' ? raw.x : undefined,
+      y: typeof raw.y === 'number' ? raw.y : undefined,
+      width: Math.max(380, num(raw.width, 1180)),
+      height: Math.max(520, num(raw.height, 780)),
+      maximized: raw.maximized === true,
+    };
+  } catch {
+    return { width: 1180, height: 780 };
+  }
+}
+
+function sendMenuAction(action: string) {
+  BrowserWindow.getFocusedWindow()?.webContents.send('menu:action', action);
+}
+
+/** Native menu bar — Mac-first, with a basic equivalent on Windows. */
+function buildMenu() {
+  const isMac = process.platform === 'darwin';
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac ? [{
+      label: app.name,
+      submenu: [
+        { role: 'about' as const, label: 'About OrgDesk' },
+        { label: 'Check for Updates…', click: () => sendMenuAction('check-updates') },
+        { type: 'separator' as const },
+        { label: 'Settings…', accelerator: 'CmdOrCtrl+,',
+          click: () => sendMenuAction('settings') },
+        { type: 'separator' as const },
+        { role: 'services' as const },
+        { type: 'separator' as const },
+        { role: 'hide' as const }, { role: 'hideOthers' as const },
+        { role: 'unhide' as const },
+        { type: 'separator' as const },
+        { role: 'quit' as const },
+      ],
+    }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Add Org…', accelerator: 'CmdOrCtrl+N',
+          click: () => sendMenuAction('add-org') },
+        { label: 'Refresh Org Status', accelerator: 'CmdOrCtrl+R',
+          click: () => sendMenuAction('refresh-status') },
+        { type: 'separator' as const },
+        { role: 'close' as const, label: 'Close Window' },
+        ...(isMac ? [] : [
+          { type: 'separator' as const },
+          { label: 'Settings…', accelerator: 'CmdOrCtrl+,',
+            click: () => sendMenuAction('settings') },
+          { label: 'Check for Updates…',
+            click: () => sendMenuAction('check-updates') },
+          { type: 'separator' as const },
+          { role: 'quit' as const },
+        ]),
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+        { role: 'delete' }, { type: 'separator' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Command Palette…', accelerator: 'CmdOrCtrl+K',
+          click: () => sendMenuAction('command-palette') },
+        { label: 'Toggle Sidebar', accelerator: isMac ? 'Ctrl+Cmd+S' : 'Ctrl+B',
+          click: () => sendMenuAction('toggle-sidebar') },
+        { label: 'Toggle Light / Dark Mode',
+          click: () => sendMenuAction('toggle-theme') },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' }, { role: 'zoom' },
+        ...(isMac
+          ? [{ type: 'separator' as const }, { role: 'front' as const }]
+          : [{ role: 'close' as const }]),
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [
+        { label: 'OrgDesk on GitHub',
+          click: () => void shell.openExternal(
+            'https://github.com/Sahildholpuria/orgdesk') },
+        { label: 'Salesforce CLI Docs',
+          click: () => void shell.openExternal(
+            'https://developer.salesforce.com/tools/salesforcecli') },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 function createWindow() {
+  const state = loadWindowState();
   const win = new BrowserWindow({
-    width: 1180,
-    height: 780,
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
     minWidth: 380,
     minHeight: 520,
     title: 'OrgDesk',
@@ -22,6 +140,22 @@ function createWindow() {
       sandbox: true,
     },
   });
+  if (state.maximized) win.maximize();
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const saveState = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        const bounds = win.getNormalBounds();
+        writeFileSync(windowStatePath(), JSON.stringify({
+          ...bounds, maximized: win.isMaximized(),
+        }));
+      } catch { /* window state is best-effort */ }
+    }, 300);
+  };
+  win.on('resize', saveState);
+  win.on('move', saveState);
+  win.on('close', saveState);
   win.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
     return { action: 'deny' };
@@ -43,7 +177,8 @@ app.whenReady().then(() => {
   ipcMain.handle('orgs:refresh-statuses', () => sf.refreshStatuses());
   ipcMain.handle('orgs:login', (_e, req: LoginRequest) => sf.login(req));
   ipcMain.handle('orgs:cancel-login', () => sf.cancelLogin());
-  ipcMain.handle('orgs:open', (_e, target: string) => sf.openOrg(String(target)));
+  ipcMain.handle('orgs:open', (_e, target: string, destination?: string) =>
+    sf.openOrg(String(target), destination === 'setup' ? 'setup' : undefined));
   ipcMain.handle('orgs:display', (_e, target: string) => sf.displayOrg(String(target)));
   ipcMain.handle('orgs:set-default', (_e, target: string, devHub: boolean) =>
     sf.setDefault(String(target), Boolean(devHub)));
@@ -178,6 +313,12 @@ app.whenReady().then(() => {
     return undefined;
   });
 
+  app.setAboutPanelOptions({
+    applicationName: 'OrgDesk',
+    applicationVersion: app.getVersion(),
+    copyright: 'Salesforce CLI, with buttons. Not affiliated with Salesforce.',
+  });
+  buildMenu();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

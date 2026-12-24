@@ -169,7 +169,7 @@ export interface OrgDeskApi {
   refreshStatuses(): Promise<ActionResult<Org[]>>;
   login(req: LoginRequest): Promise<ActionResult<Org[]>>;
   cancelLogin(): Promise<boolean>;
-  openOrg(target: string): Promise<ActionResult>;
+  openOrg(target: string, destination?: 'setup'): Promise<ActionResult>;
   displayOrg(target: string): Promise<ActionResult<Record<string, unknown>>>;
   setDefault(target: string, devHub: boolean): Promise<ActionResult<Org[]>>;
   logout(target: string): Promise<ActionResult<Org[]>>;
@@ -247,6 +247,8 @@ export interface OrgDeskApi {
     Promise<ActionResult<CompareResult>>;
   getRecord(target: string, objectName: string, id: string):
     Promise<ActionResult<RecordDetail>>;
+  /** Native menu actions (Electron only; absent in browser fallback). */
+  onMenuAction?(handler: (action: string) => void): () => void;
   updateRecordFields(target: string, objectName: string, id: string,
     values: Record<string, string>): Promise<ActionResult<Record<string, unknown>>>;
 }

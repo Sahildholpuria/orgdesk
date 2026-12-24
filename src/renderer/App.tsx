@@ -57,6 +57,14 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M19.4 4.6l-1.8 1.8M6.4 17.6l-1.8 1.8"/></>,
   external: <><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5.5"/></>,
   cloud: <path d="M7 18.5h10a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.2 11 4 4 0 0 0 7 18.5Z"/>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></>,
+  check: <path d="m4.5 12.5 5 5 10-11"/>,
+  sidebar: <><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/></>,
+  inbox: <><path d="M4 13.5 6.2 5.8A2 2 0 0 1 8.1 4.5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13.5h5l1.2 2h3.6l1.2-2h5"/></>,
+  fileText: <><path d="M7 3.5h7L19 8v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 7 3.5Z"/><path d="M14 3.5V8h5M8.5 13h7M8.5 16.5h7"/></>,
+  briefcase: <><rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3.5 13h17"/></>,
+  database: <><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></>,
+  users: <><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.6-3.2 2.9-5 6-5s5.4 1.8 6 5M16 5.6a3.5 3.5 0 0 1 0 5.9M17.8 15.3c1.7.7 2.8 2.3 3.2 4.7"/></>,
 };
 function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return (
@@ -74,6 +82,155 @@ function Spinner({ label }: { label?: string }) {
       <span className="slds-spinner" aria-hidden />
       {label && <span>{label}</span>}
     </span>
+  );
+}
+
+/** Copy-to-clipboard button with a brief check-mark confirmation. */
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button type="button" className="copy-btn" title={`Copy ${label}`}
+      aria-label={`Copy ${label}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch { /* clipboard unavailable */ }
+      }}>
+      <Icon name={copied ? 'check' : 'copy'} size={13} />
+    </button>
+  );
+}
+
+/** Label + value field; long values truncate with tooltip, copy on demand. */
+function Fact({ label, value, copy = false, mono = false }: {
+  label: string; value?: string | null; copy?: boolean; mono?: boolean;
+}) {
+  const text = value?.trim() ? value : '—';
+  return (
+    <div className="fact">
+      <dt>{label}</dt>
+      <dd>
+        <span className={mono ? 'fact-value mono' : 'fact-value'} title={text}>
+          {text}
+        </span>
+        {copy && value?.trim() && <CopyButton value={value} label={label} />}
+      </dd>
+    </div>
+  );
+}
+
+function EmptyState({ icon = 'inbox', title, text, compact = false }: {
+  icon?: string; title: string; text?: string; compact?: boolean;
+}) {
+  return (
+    <div className={compact ? 'empty-state compact' : 'empty-state'} role="status">
+      <span className="empty-state-icon" aria-hidden><Icon name={icon} size={compact ? 18 : 22} /></span>
+      <strong>{title}</strong>
+      {text && <p>{text}</p>}
+    </div>
+  );
+}
+
+/** Shimmering placeholder rows while a panel loads. */
+function Skeleton({ rows = 4, label = 'Loading' }: { rows?: number; label?: string }) {
+  return (
+    <div className="skeleton" role="status" aria-label={label}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="skeleton-row" aria-hidden>
+          <span style={{ width: `${88 - (i % 3) * 18}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+/* Apple HIG switch: on/off settings use a switch, not a checkbox.
+   (Checkboxes stay for multi-select lists: records, logs, tabs.) */
+function Toggle({ label, checked, onChange, disabled }: {
+  label: string; checked: boolean;
+  onChange: (v: boolean) => void; disabled?: boolean;
+}) {
+  return (
+    <label className="toggle-row">
+      <span>{label}</span>
+      <button type="button" role="switch" aria-checked={checked}
+        aria-label={label} disabled={disabled}
+        className={`switch${checked ? ' on' : ''}`}
+        onClick={() => onChange(!checked)}>
+        <span className="switch-knob" aria-hidden />
+      </button>
+    </label>
+  );
+}
+
+/* Apple HIG alert: verb button (right, red when destructive),
+   Cancel to its left, Return = default, Esc = cancel. Replaces
+   window.confirm's generic OK/Cancel everywhere. */
+type AlertRequest = { title: string; message: string; verb: string; info?: boolean;
+  destructive: boolean; resolve: (v: boolean) => void };
+let alertSetter: ((r: AlertRequest | null) => void) | null = null;
+function confirmAction(text: string): Promise<boolean> {
+  const [head, ...rest] = text.split('\n\n');
+  const title = head.replace(/\?$/, '');
+  const first = title.split(' ')[0];
+  const verbMap: Record<string, string> = {
+    Delete: 'Delete', Clean: 'Clean', Log: 'Log Out', Save: 'Save',
+    Run: 'Run', Deploy: 'Deploy', Retrieve: 'Retrieve', Install: 'Install',
+    Upsert: 'Import', Copy: 'Copy', Create: 'Create', Back: 'Back Up',
+    Restore: 'Restore', Cancel: 'Cancel Deployment', Freeze: 'Freeze',
+    Unfreeze: 'Unfreeze', Generate: 'Generate', Remove: 'Remove',
+    Assign: 'Assign', Abort: 'Abort', Unschedule: 'Unschedule',
+    Refresh: 'Refresh',
+  };
+  const verb = verbMap[first] ?? 'Continue';
+  const destructive = ['Delete', 'Clean', 'Log Out', 'Cancel Deployment',
+    'Abort', 'Unschedule', 'Remove'].includes(verb);
+  return new Promise((resolve) => {
+    if (!alertSetter) { resolve(false); return; }
+    alertSetter({ title: `${title}?`, message: rest.join('\n\n'),
+      verb, destructive, resolve });
+  });
+}
+function infoAlert(text: string) {
+  alertSetter?.({ title: text, message: '', verb: 'OK',
+    destructive: false, info: true, resolve: () => undefined });
+}
+function AlertHost() {
+  const [req, setReq] = useState<AlertRequest | null>(null);
+  useEffect(() => {
+    alertSetter = setReq;
+    return () => { alertSetter = null; };
+  }, []);
+  useEffect(() => {
+    if (!req) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { req.resolve(false); setReq(null); }
+      if (e.key === 'Enter' && !req.destructive) {
+        req.resolve(true); setReq(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [req]);
+  if (!req) return null;
+  const done = (v: boolean) => { req.resolve(v); setReq(null); };
+  return (
+    <div className="overlay alert-overlay" role="alertdialog"
+      aria-modal="true" aria-label={req.title}>
+      <div className="alert-sheet">
+        <h2>{req.title}</h2>
+        {req.message && <p className="muted">{req.message}</p>}
+        <div className="row end">
+          {!req.info && <button onClick={() => done(false)}>Cancel</button>}
+          <button autoFocus={!req.destructive}
+            className={req.destructive ? 'destructive' : 'primary'}
+            onClick={() => done(true)}>{req.verb}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -111,6 +268,13 @@ export default function App() {
     localStorage.setItem('orgdesk-theme', theme);
   }, [theme]);
   const [details, setDetails] = useState<Record<string, unknown> | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem('orgdesk-sidebar-collapsed') === '1');
+  const [orgMenu, setOrgMenu] = useState<
+    { x: number; y: number; org: Org } | null>(null);
+  useEffect(() => {
+    localStorage.setItem('orgdesk-sidebar-collapsed', sidebarCollapsed ? '1' : '0');
+  }, [sidebarCollapsed]);
 
   const org = orgs.find((o) => o.target === selected) ?? orgs[0] ?? null;
 
@@ -157,9 +321,30 @@ export default function App() {
   }, [tab, org?.target]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        // Close the topmost layer only, like a native Mac app.
+        if (orgMenu) setOrgMenu(null);
+        else if (showPalette) setShowPalette(false);
+        else if (showSettings) setShowSettings(false);
+        else if (showScratch) setShowScratch(false);
+        else if (showDonate) setShowDonate(false);
+        else if (showAdd) setShowAdd(false);
+        else if (showLogs) setShowLogs(false);
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key.toLowerCase() === 'k') {
+      const key = e.key.toLowerCase();
+      if (key === 'k') {
         e.preventDefault(); setShowPalette((v) => !v); return;
+      }
+      if (key === ',') {
+        e.preventDefault(); setShowSettings(true); return;
+      }
+      if (key === 'n' && !e.shiftKey) {
+        e.preventDefault(); setShowAdd(true); return;
+      }
+      if (key === 'b' || (key === 's' && e.ctrlKey && e.metaKey)) {
+        e.preventDefault(); setSidebarCollapsed((v) => !v); return;
       }
       const n = e.key === '0' ? 10 : parseInt(e.key, 10);
       if (n >= 1 && n <= 10 && visibleTabs[n - 1]) {
@@ -168,7 +353,24 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [visibleTabs]);
+  }, [visibleTabs, orgMenu, showPalette, showSettings, showScratch,
+    showDonate, showAdd, showLogs]);
+  // Native menu bar actions (Mac menu / Windows menu via Electron).
+  useEffect(() => api.onMenuAction?.((action) => {
+    if (action === 'toggle-sidebar') setSidebarCollapsed((v) => !v);
+    if (action === 'toggle-theme')
+      setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+    if (action === 'command-palette') setShowPalette(true);
+    if (action === 'add-org') setShowAdd(true);
+    if (action === 'settings') setShowSettings(true);
+    if (action === 'refresh-status') void refreshStatusesRef.current();
+    if (action === 'check-updates') {
+      void api.checkUpdate().then((info) => {
+        if (info) setUpdate(info);
+        else setNotice('OrgDesk is up to date.');
+      }).catch(() => setNotice('Could not check for updates right now.'));
+    }
+  }), []);
   useEffect(() => { setDetails(null); }, [org?.target]);
   // Toasts vanish on their own: success after 2s, errors after 6s.
   useEffect(() => {
@@ -202,6 +404,9 @@ export default function App() {
     }
   }
 
+  const refreshStatusesRef = useRef(refreshStatuses);
+  refreshStatusesRef.current = refreshStatuses;
+
   async function act<T>(label: string, run: () => Promise<ActionResult<T>>, success?: string) {
     setBusy(label);
     setNotice(null);
@@ -221,7 +426,8 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={sidebarCollapsed ? 'app sidebar-collapsed' : 'app'}>
+      <AlertHost />
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark" aria-hidden><Icon name="cloud" size={20} /></div>
@@ -240,12 +446,13 @@ export default function App() {
         </div>
 
         <div className="sidebar-actions">
-          <button className="primary" onClick={() => setShowAdd(true)}>
-            <Icon name="plus" size={15} /> Add org
+          <button className="primary" onClick={() => setShowAdd(true)}
+            title="Add org">
+            <Icon name="plus" size={15} /><span className="sb-label">Add org</span>
           </button>
           <button className="donate" onClick={() => setShowDonate(true)}
             title="Support this project">
-            <Icon name="heart" size={15} /> Support
+            <Icon name="heart" size={15} /><span className="sb-label">Support</span>
           </button>
         </div>
 
@@ -263,8 +470,17 @@ export default function App() {
                   <button
                     key={`${section.kind}-${o.username}`}
                     className={`org-item ${org?.username === o.username ? 'active' : ''}`}
+                    title={`${o.alias ?? o.username} — ${o.username}`}
                     onClick={() => setSelected(o.target)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setSelected(o.target);
+                      setOrgMenu({ x: e.clientX, y: e.clientY, org: o });
+                    }}
                   >
+                    <span className="org-initial" aria-hidden>
+                      {(o.alias ?? o.username).slice(0, 1).toUpperCase()}
+                    </span>
                     <span className={`dot ${o.kind}`} aria-hidden />
                     <span className="org-item-text">
                       <strong>{o.alias ?? o.username}</strong>
@@ -283,11 +499,8 @@ export default function App() {
             );
           })}
           {filtered.length === 0 && (
-            <p className="muted pad">
-              {orgs.length === 0
-                ? 'No orgs yet. Press “Add org” and sign in through your browser — no terminal needed.'
-                : 'No orgs yet — add your first org.'}
-            </p>
+            <EmptyState compact icon="cloud" title="No orgs yet"
+              text="Press “Add org” and sign in through your browser — no terminal needed." />
           )}
         </nav>
 
@@ -315,6 +528,14 @@ export default function App() {
 
       <main className="main">
         <div className="utility-toolbar" role="toolbar" aria-label="App tools">
+          <button className="sidebar-toggle" aria-pressed={sidebarCollapsed}
+            title={sidebarCollapsed
+              ? 'Show sidebar (Ctrl+Cmd+S / Ctrl+B)'
+              : 'Hide sidebar (Ctrl+Cmd+S / Ctrl+B)'}
+            aria-label="Toggle sidebar"
+            onClick={() => setSidebarCollapsed((v) => !v)}>
+            <Icon name="sidebar" size={16} />
+          </button>
           <button className="palette-search" onClick={() => setShowPalette(true)}
             title="Command palette (Ctrl/Cmd+K)">
             <Icon name="search" size={15} />
@@ -332,8 +553,8 @@ export default function App() {
               <Icon name="plus" size={15} /><span className="tb-label">Scratch org</span>
             </button>
             <button disabled={busy !== null} title="Remove local sign-ins for expired scratch orgs"
-              onClick={() => {
-                if (window.confirm('Clean expired scratch orgs?\n\nRemoves local sign-ins for non-active scratch orgs only.'))
+              onClick={async () => {
+                if (await confirmAction('Clean expired scratch orgs?\n\nRemoves local sign-ins for non-active scratch orgs only.'))
                   void applyOrgList('clean', () => api.cleanScratch(),
                     'Expired scratch orgs cleaned.');
               }}>
@@ -403,6 +624,9 @@ export default function App() {
 
         {!org ? (
           <section className="empty">
+            <span className="empty-state-icon large" aria-hidden>
+              <Icon name="cloud" size={26} />
+            </span>
             <h1>Your Salesforce orgs, one window</h1>
             <p>
               Add a production org, sandbox or My Domain and OrgDesk runs the
@@ -417,7 +641,10 @@ export default function App() {
             <header className="org-header">
               <div>
                 <h1>{org.alias ?? org.username}</h1>
-                <p className="muted">{org.username}</p>
+                <p className="muted org-username">
+                  <span title={org.username}>{org.username}</span>
+                  <CopyButton value={org.username} label="username" />
+                </p>
                 <div className="badges">
                   <span className={`badge ${org.kind}`}>{KIND_LABEL[org.kind]}</span>
                   {org.isDefault && <span className="badge">Default org</span>}
@@ -450,8 +677,8 @@ export default function App() {
                 )}
                 {org.kind === 'scratch' && (
                   <button className="danger" disabled={busy !== null}
-                    onClick={() => {
-                      if (window.confirm(
+                    onClick={async () => {
+                      if (await confirmAction(
                         `Delete scratch org ${org.target}?\n\nThis deletes the org itself, not just the sign-in.`))
                         void applyOrgList('delete-scratch',
                           () => api.deleteScratch(org.target),
@@ -462,8 +689,8 @@ export default function App() {
                 )}
                 <button
                   className="danger" disabled={busy !== null}
-                  onClick={() => {
-                    if (window.confirm(
+                  onClick={async () => {
+                    if (await confirmAction(
                       `Log out of ${org.target} (${org.username})?\n\n` +
                       'This removes the CLI sign-in from this computer. ' +
                       'You can add the org again any time.')) {
@@ -489,10 +716,12 @@ export default function App() {
             {tab === 'overview' && (
               <section className="card">
                 <dl className="facts">
-                  <div><dt>Instance</dt><dd>{org.instanceUrl ?? '—'}</dd></div>
-                  <div><dt>Org ID</dt><dd>{org.orgId ?? '—'}</dd></div>
-                  <div><dt>Edition</dt><dd>{org.edition ?? '—'}</dd></div>
-                  <div><dt>Login URL</dt><dd>{org.loginUrl ?? '—'}</dd></div>
+                  <Fact label="Instance" value={org.instanceUrl} copy mono />
+                  <Fact label="Org ID" value={org.orgId} copy mono />
+                  <Fact label="Edition" value={org.edition} />
+                  <Fact label="Login URL" value={org.loginUrl} copy mono />
+                  <Fact label="Username" value={org.username} copy />
+                  <Fact label="Status" value={org.connectedStatus} />
                 </dl>
                 <button disabled={busy !== null} onClick={async () => {
                   const data = await act('display', () => api.displayOrg(org.target));
@@ -500,7 +729,25 @@ export default function App() {
                 }}>
                   {busy === 'display' ? <Spinner label="Loading…" /> : 'Load full org details'}
                 </button>
-                {details && <pre className="output">{JSON.stringify(details, null, 2)}</pre>}
+                {busy === 'display' && !details && <Skeleton rows={4} label="Loading org details" />}
+                {details && (
+                  <>
+                    <dl className="facts detail-facts">
+                      {Object.entries(details).map(([key, value]) => (
+                        <Fact key={key} label={key} mono
+                          copy={typeof value === 'string' && value.length > 12}
+                          value={value === null || value === undefined
+                            ? '—'
+                            : typeof value === 'object'
+                              ? JSON.stringify(value) : String(value)} />
+                      ))}
+                    </dl>
+                    <details className="raw-details">
+                      <summary>Raw JSON</summary>
+                      <pre className="output">{JSON.stringify(details, null, 2)}</pre>
+                    </details>
+                  </>
+                )}
                 <p className="muted small">
                   Access tokens are removed by OrgDesk before details are shown.
                 </p>
@@ -540,7 +787,10 @@ export default function App() {
             <p className="muted small">
               Every button runs a real <code>sf</code> command. This is exactly what ran.
             </p>
-            {logs.length === 0 && <p className="muted">Nothing yet.</p>}
+            {logs.length === 0 && (
+              <EmptyState compact icon="list" title="No commands yet"
+                text="Every button you press will show its sf command here." />
+            )}
             {logs.map((entry) => (
               <details key={entry.id}>
                 <summary>
@@ -556,6 +806,65 @@ export default function App() {
           </section>
         )}
       </main>
+
+      {orgMenu && (
+        <>
+          <div className="context-menu-backdrop" aria-hidden
+            onClick={() => setOrgMenu(null)}
+            onContextMenu={(e) => { e.preventDefault(); setOrgMenu(null); }} />
+          <div className="context-menu" role="menu" aria-label="Org actions"
+            style={{
+              left: Math.min(orgMenu.x, window.innerWidth - 232),
+              top: Math.min(orgMenu.y, window.innerHeight - 292),
+            }}>
+            <div className="context-menu-title">
+              {orgMenu.org.alias ?? orgMenu.org.username}
+            </div>
+            <button role="menuitem" onClick={async () => {
+              const target = orgMenu.org.target; setOrgMenu(null);
+              void act('open', () => api.openOrg(target),
+                `Opening ${target} in your browser…`);
+            }}>Open org</button>
+            <button role="menuitem" onClick={() => {
+              const target = orgMenu.org.target; setOrgMenu(null);
+              void act('open-setup', () => api.openOrg(target, 'setup'),
+                `Opening Setup for ${target}…`);
+            }}>Open Setup</button>
+            <div className="context-menu-sep" aria-hidden />
+            {!orgMenu.org.isDefault && (
+              <button role="menuitem" onClick={() => {
+                const target = orgMenu.org.target; setOrgMenu(null);
+                void applyOrgList('default',
+                  () => api.setDefault(target, false),
+                  `${target} is now your default org.`);
+              }}>Set as default</button>
+            )}
+            <button role="menuitem" onClick={() => {
+              setOrgMenu(null); setTab('overview');
+              setTimeout(() =>
+                document.getElementById('rename-alias-input')?.focus(), 60);
+            }}>Rename alias…</button>
+            <button role="menuitem" onClick={() => {
+              void navigator.clipboard.writeText(orgMenu.org.username)
+                .catch(() => undefined);
+              setNotice(`Copied ${orgMenu.org.username}`);
+              setOrgMenu(null);
+            }}>Copy username</button>
+            <div className="context-menu-sep" aria-hidden />
+            <button role="menuitem" className="danger" onClick={async () => {
+              const target = orgMenu.org.target;
+              const username = orgMenu.org.username;
+              setOrgMenu(null);
+              if (await confirmAction(
+                `Log out of ${target} (${username})?\n\n` +
+                'This removes the CLI sign-in from this computer.')) {
+                void applyOrgList('logout', () => api.logout(target),
+                  `Logged out of ${target}.`);
+              }
+            }}>Log out</button>
+          </div>
+        </>
+      )}
 
       {showDonate && <DonateDialog onClose={() => setShowDonate(false)} />}
 
@@ -684,21 +993,12 @@ function AddOrgDialog({ onClose, onDone, record }: {
         <input id="alias" placeholder={kind === 'sandbox' ? 'UAT' : 'Prod'}
           value={alias} onChange={(e) => setAlias(e.target.value)} disabled={waiting} />
 
-        <label className="check">
-          <input type="checkbox" checked={setDefault} disabled={waiting}
-            onChange={(e) => setSetDefault(e.target.checked)} />
-          Make this my default org
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={setDefaultDevHub} disabled={waiting}
-            onChange={(e) => setSetDefaultDevHub(e.target.checked)} />
-          Make this my default Dev Hub
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={freshLogin} disabled={waiting}
-            onChange={(e) => setFreshLogin(e.target.checked)} />
-          Ask for username/password — don't reuse the browser's previous user
-        </label>
+        <Toggle label="Make this my default org" checked={setDefault}
+          disabled={waiting} onChange={setSetDefault} />
+        <Toggle label="Make this my default Dev Hub" checked={setDefaultDevHub}
+          disabled={waiting} onChange={setSetDefaultDevHub} />
+        <Toggle checked={freshLogin} disabled={waiting} onChange={setFreshLogin}
+          label="Ask for username/password — don't reuse the browser's previous user" />
         <p className="muted small">
           Without this, Salesforce may silently sign in whoever is already
           logged in in your browser, even if you de-authorised them.
@@ -776,11 +1076,7 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
           onClick={() => void run()}>
           {running ? <Spinner label="Running…" /> : 'Run query'}
         </button>
-        <label className="check">
-          <input type="checkbox" checked={tooling}
-            onChange={(e) => setTooling(e.target.checked)} />
-          Tooling API
-        </label>
+        <Toggle label="Tooling API" checked={tooling} onChange={setTooling} />
         <select aria-label="Recent queries" value=""
           onChange={(e) => { if (e.target.value) setSoql(e.target.value); }}>
           <option value="">Recent queries…</option>
@@ -810,7 +1106,7 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
             {hasId && objectName && (
               <button className="danger" disabled={running || !selectedIds.size}
                 onClick={async () => {
-                  if (!window.confirm(
+                  if (!await confirmAction(
                     `Delete ${selectedIds.size} ${objectName} record(s) from ${org.target}` +
                     `${isProduction(org) ? ' — this is a PRODUCTION org' : ''}?\n\n` +
                     'Deleted records go to the Recycle Bin.')) return;
@@ -868,7 +1164,11 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
           </div>
         </>
       )}
-      {result && result.records.length === 0 && <p className="muted">No records returned.</p>}
+      {running && !result && <Skeleton rows={4} label="Running query" />}
+      {result && result.records.length === 0 && (
+        <EmptyState icon="search" title="No records returned"
+          text="Try loosening the WHERE clause or check the object name." />
+      )}
       {recordView && (
         <RecordViewer org={org} act={act} detail={recordView}
           onClose={() => setRecordView(null)} />
@@ -885,10 +1185,22 @@ function RecordViewer({ org, act, detail, onClose }: {
   const [running, setRunning] = useState(false);
   const changes = Object.entries(draft).filter(
     ([f, v]) => v !== String(detail.record[f] ?? ''));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <div className="subpanel record-viewer">
-      <div className="row">
-        <h3>{detail.objectName} · {String(detail.record.Id ?? '')}</h3>
+      <div className="row record-head">
+        <h3>{detail.objectName} · <span className="mono" title={String(detail.record.Id ?? '')}>
+          {String(detail.record.Id ?? '')}</span>
+          {detail.record.Id !== undefined && (
+            <CopyButton value={String(detail.record.Id)} label="record Id" />
+          )}
+        </h3>
         {!editing && (
           <button disabled={!detail.editableFields.length}
             title={detail.editableFields.length ? '' : 'No editable fields'}
@@ -904,24 +1216,26 @@ function RecordViewer({ org, act, detail, onClose }: {
         )}
         <button onClick={onClose}>Close</button>
       </div>
-      <div className="table-wrap">
-        <table>
-          <tbody>
-            {Object.entries(detail.record).map(([field, value]) => (
-              <tr key={field}>
-                <td><code>{field}</code></td>
-                <td>
-                  {editing && detail.editableFields.includes(field) ? (
-                    <input value={draft[field] ?? ''} aria-label={field}
-                      onChange={(e) => setDraft({ ...draft, [field]: e.target.value })} />
-                  ) : value !== null && typeof value === 'object'
+      <dl className="record-fields">
+        {Object.entries(detail.record).map(([field, value]) => (
+          <div key={field} className="record-field">
+            <dt><code title={field}>{field}</code></dt>
+            <dd>
+              {editing && detail.editableFields.includes(field) ? (
+                <input value={draft[field] ?? ''} aria-label={field}
+                  onChange={(e) => setDraft({ ...draft, [field]: e.target.value })} />
+              ) : (
+                <span className="fact-value"
+                  title={value !== null && typeof value === 'object'
+                    ? JSON.stringify(value) : String(value ?? '')}>
+                  {value !== null && typeof value === 'object'
                     ? JSON.stringify(value) : String(value ?? '')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                </span>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
       {editing && (
         <>
           {changes.length > 0 && (
@@ -931,7 +1245,7 @@ function RecordViewer({ org, act, detail, onClose }: {
           <div className="row">
             <button className="primary" disabled={running || !changes.length}
               onClick={async () => {
-                if (!window.confirm(
+                if (!await confirmAction(
                   `Save ${changes.length} change(s) to this ${detail.objectName} ` +
                   `in ${org.target}${isProduction(org) ? ' (PRODUCTION)' : ''}?`)) return;
                 setRunning(true);
@@ -964,7 +1278,7 @@ function ApexPanel({ org, act }: { org: Org; act: Act }) {
   };
   const [hasSelection, setHasSelection] = useState(false);
   async function run(toRun: string) {
-    if (isProduction(org) && !window.confirm(
+    if (isProduction(org) && !await confirmAction(
       `Run this Apex in production org ${org.target}?`)) return;
     setRunning(true);
     const data = await act('apex', () => api.runApex(org.target, toRun));
@@ -1028,7 +1342,12 @@ function LimitsPanel({ org, act }: { org: Org; act: Act }) {
           {running ? <Spinner label="Loading…" /> : limits ? 'Refresh limits' : 'Load org limits'}
         </button>
       </div>
-      {limits && (
+      {running && !limits && <Skeleton rows={5} label="Loading org limits" />}
+      {limits && limits.length === 0 && (
+        <EmptyState compact icon="database" title="No limits reported"
+          text="Salesforce returned no org limits for this org." />
+      )}
+      {limits && limits.length > 0 && (
         <div className="limits">
           {limits.map((limit) => {
             const used = limit.max > 0 ? Math.min(100, ((limit.max - limit.remaining) / limit.max) * 100) : 0;
@@ -1058,8 +1377,8 @@ function RenameAlias({ org, busy, onRename }: {
   return (
     <div className="subpanel">
       <h3>Rename alias</h3>
-      <div className="row">
-        <input placeholder={org.alias ?? 'New alias'} value={alias}
+      <div className="row rename-row">
+        <input id="rename-alias-input" placeholder={org.alias ?? 'New alias'} value={alias}
           onChange={(e) => setAlias(e.target.value)} aria-label="New alias" />
         <button disabled={busy || !alias.trim() || alias.trim() === org.alias}
           onClick={() => void onRename(alias.trim())}>
@@ -1082,11 +1401,7 @@ function TestsPanel({ org, act }: { org: Org; act: Act }) {
       <label htmlFor="test-classes">Apex test classes in {org.target} (optional)</label>
       <input id="test-classes" placeholder="AccountServiceTest, OrderTriggerTest — leave empty for all local tests"
         value={classNames} onChange={(e) => setClassNames(e.target.value)} />
-      <label className="check">
-        <input type="checkbox" checked={coverage}
-          onChange={(e) => setCoverage(e.target.checked)} />
-        Include code coverage
-      </label>
+      <Toggle label="Include code coverage" checked={coverage} onChange={setCoverage} />
       <button className="primary" disabled={running} onClick={async () => {
         setRunning(true);
         const data = await act('tests', () => api.runTests(org.target, classNames, coverage));
@@ -1144,7 +1459,7 @@ function LogsPanel({ org, act }: { org: Org; act: Act }) {
     if (data) { setLogs(data); setBody(null); setSelectedIds(new Set()); }
   }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
   async function deleteSelected(ids: string[]) {
-    if (!window.confirm(
+    if (!await confirmAction(
       `Delete ${ids.length} debug log(s) from ${org.target}` +
       `${isProduction(org) ? ' (PRODUCTION)' : ''}?`)) return;
     setRunning(true);
@@ -1208,8 +1523,10 @@ function LogsPanel({ org, act }: { org: Org; act: Act }) {
           opening Developer Console once creates one.
         </p>
       </div>
+      {running && !logs && <Skeleton rows={5} label="Loading debug logs" />}
       {logs && logs.length === 0 && (
-        <p className="muted">No debug logs found. Turn on logging above, run some Apex, then refresh.</p>
+        <EmptyState icon="fileText" title="No debug logs"
+          text="Turn on logging above, run some Apex, then refresh." />
       )}
       {logs && logs.length > 0 && (
         <div className="table-wrap">
@@ -1264,9 +1581,9 @@ function DeployPanel({ org, act }: { org: Org; act: Act }) {
   const production = isProduction(org);
 
   async function run(kind: 'validate' | 'deploy' | 'retrieve') {
-    if (kind === 'deploy' && !window.confirm(
+    if (kind === 'deploy' && !await confirmAction(
       `Deploy to ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?`)) return;
-    if (kind === 'retrieve' && !window.confirm(
+    if (kind === 'retrieve' && !await confirmAction(
       `Retrieve from ${org.target} into ${projectDir}? Local files may be overwritten.`)) return;
     setRunning(kind);
     const data = kind === 'retrieve'
@@ -1393,14 +1710,21 @@ function RecordsTable({ records, columns }: {
   records: Record<string, unknown>[]; columns?: string[];
 }) {
   const cols = columns ?? (records[0] ? Object.keys(records[0]) : []);
-  if (!records.length) return <p className="muted">No records returned.</p>;
+  if (!records.length) return (
+    <EmptyState compact icon="inbox" title="No records"
+      text="Nothing was returned for this org." />
+  );
   return (
     <div className="table-wrap">
       <table>
         <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
         <tbody>
           {records.map((rec, i) => (
-            <tr key={i}>{cols.map((c) => <td key={c}>{cellText(rec[c])}</td>)}</tr>
+            <tr key={i}>{cols.map((c) => (
+              <td key={c} title={cellText(rec[c])}>
+                <span className="cell-clip">{cellText(rec[c])}</span>
+              </td>
+            ))}</tr>
           ))}
         </tbody>
       </table>
@@ -1448,6 +1772,7 @@ function SchemaPanel({ org, act }: { org: Org; act: Act }) {
           master-detail fields between the ticked objects.
         </p>
       )}
+      {running && !objects && <Skeleton rows={4} label="Loading objects" />}
       <div className="object-list" role="listbox" aria-label="Objects">
         {shown.slice(0, 200).map((name) => (
           <span key={name} className="object-chip">
@@ -1471,7 +1796,10 @@ function SchemaPanel({ org, act }: { org: Org; act: Act }) {
             </button>
           </span>
         ))}
-        {objects && shown.length === 0 && <p className="muted pad">No object matches.</p>}
+        {objects && shown.length === 0 && (
+          <EmptyState compact icon="search" title="No object matches"
+            text="Try a different search." />
+        )}
       </div>
       {view === 'diagram' && (
         <>
@@ -1507,9 +1835,10 @@ function SchemaPanel({ org, act }: { org: Org; act: Act }) {
               <tbody>
                 {selected.fields.map((f) => (
                   <tr key={f.name}>
-                    <td><code>{f.name}</code></td><td>{f.label ?? ''}</td>
+                    <td title={f.name}><code className="cell-clip">{f.name}</code></td>
+                    <td title={f.label ?? ''}><span className="cell-clip">{f.label ?? ''}</span></td>
                     <td>{f.type ?? ''}</td><td>{f.required ? 'Yes' : ''}</td>
-                    <td>{f.referenceTo ?? ''}</td>
+                    <td title={f.referenceTo ?? ''}><span className="cell-clip">{f.referenceTo ?? ''}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -1655,7 +1984,7 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
   const records = (result?.records ?? []).filter((r) =>
     (filter === 'all' || r.IsActive === (filter === 'active')) &&
     JSON.stringify(r).toLowerCase().includes(search.trim().toLowerCase()));
-  const confirmProd = (what: string) => window.confirm(
+  const confirmProd = async (what: string) => await confirmAction(
     `${what} in ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?`);
   async function loadPermSets(user: Record<string, unknown>) {
     setRunning(true);
@@ -1683,7 +2012,12 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
           <option value="inactive">Inactive only</option>
         </select>
       </div>
-      {result && (
+      {running && !result && <Skeleton rows={6} label="Loading users" />}
+      {result && records.length === 0 && (
+        <EmptyState icon="users" title="No users match"
+          text="Try a different search or filter." />
+      )}
+      {result && records.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead><tr>
@@ -1697,8 +2031,10 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
                   onClick={() => {
                     setSelectedUser(r); setPermSets(null); setGenerated(null);
                   }}>
-                  <td>{cellText(r.Name)}</td><td>{cellText(r.Username)}</td>
-                  <td>{cellText(r.Email)}</td><td>{cellText(r.Profile)}</td>
+                  <td title={cellText(r.Name)}><span className="cell-clip">{cellText(r.Name)}</span></td>
+                  <td title={cellText(r.Username)}><span className="cell-clip">{cellText(r.Username)}</span></td>
+                  <td title={cellText(r.Email)}><span className="cell-clip">{cellText(r.Email)}</span></td>
+                  <td title={cellText(r.Profile)}><span className="cell-clip">{cellText(r.Profile)}</span></td>
                   <td>{cellText(r.UserRole)}</td><td>{cellText(r.IsActive)}</td>
                   <td>{cellText(r.LastLoginDate)}</td>
                 </tr>
@@ -1709,11 +2045,18 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
       )}
       {selectedUser && (
         <div className="subpanel">
-          <h3>{cellText(selectedUser.Name)} <span className="muted small">
-            {cellText(selectedUser.Username)}</span></h3>
-          <div className="row">
+          <h3>{cellText(selectedUser.Name)}</h3>
+          <dl className="facts user-facts">
+            <Fact label="Username" value={cellText(selectedUser.Username)} copy />
+            <Fact label="Email" value={cellText(selectedUser.Email)} copy />
+            <Fact label="Profile" value={cellText(selectedUser.Profile)} />
+            <Fact label="Role" value={cellText(selectedUser.UserRole)} />
+            <Fact label="Active" value={cellText(selectedUser.IsActive)} />
+            <Fact label="Last login" value={cellText(selectedUser.LastLoginDate)} />
+          </dl>
+          <div className="row user-actions">
             <button disabled={running} onClick={async () => {
-              if (!confirmProd(`Freeze ${cellText(selectedUser.Name)} (blocks login, keeps license)`)) return;
+              if (!(await confirmProd(`Freeze ${cellText(selectedUser.Name)} (blocks login, keeps license)`))) return;
               setRunning(true);
               await act('freeze',
                 () => api.freezeUser(org.target, String(selectedUser.Id), true),
@@ -1721,7 +2064,7 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
               setRunning(false);
             }}>Freeze</button>
             <button disabled={running} onClick={async () => {
-              if (!confirmProd(`Unfreeze ${cellText(selectedUser.Name)}`)) return;
+              if (!(await confirmProd(`Unfreeze ${cellText(selectedUser.Name)}`))) return;
               setRunning(true);
               await act('unfreeze',
                 () => api.freezeUser(org.target, String(selectedUser.Id), false),
@@ -1729,10 +2072,10 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
               setRunning(false);
             }}>Unfreeze</button>
             <button disabled={running} onClick={async () => {
-              if (!confirmProd(
+              if (!(await confirmProd(
                 `Generate a new password for ${cellText(selectedUser.Username)}` +
                 '\n\nWorks for scratch org users created locally with the CLI. ' +
-                'The password is shown once here and never logged')) return;
+                'The password is shown once here and never logged'))) return;
               setRunning(true);
               const data = await act('generate-password',
                 () => api.generatePassword(org.target, String(selectedUser.Username)));
@@ -1766,8 +2109,8 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
                         <td>
                           <button className="danger" disabled={running}
                             onClick={async () => {
-                              if (!confirmProd(
-                                `Remove ${cellText(r.PermissionSet)} from ${cellText(selectedUser.Name)}`)) return;
+                              if (!(await confirmProd(
+                                `Remove ${cellText(r.PermissionSet)} from ${cellText(selectedUser.Name)}`))) return;
                               setRunning(true);
                               const data = await act('remove-permset',
                                 () => api.removePermSet(org.target, String(r.Id)),
@@ -1787,8 +2130,8 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
                   onChange={(e) => setPermSetName(e.target.value)} />
                 <button className="primary" disabled={running || !permSetName.trim()}
                   onClick={async () => {
-                    if (!confirmProd(
-                      `Assign ${permSetName.trim()} to ${cellText(selectedUser.Name)}`)) return;
+                    if (!(await confirmProd(
+                      `Assign ${permSetName.trim()} to ${cellText(selectedUser.Name)}`))) return;
                     setRunning(true);
                     const data = await act('assign-permset',
                       () => api.assignPermSet(org.target,
@@ -1823,7 +2166,7 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
     return () => clearInterval(t);
   }, [autoRefresh, load]);
   async function abort(id: string, what: string) {
-    if (!window.confirm(
+    if (!await confirmAction(
       `${what} in ${org.target}${isProduction(org) ? ' (PRODUCTION)' : ''}?`)) return;
     setRunning(true);
     const data = await act('abort-job', () => api.abortJob(org.target, id),
@@ -1840,15 +2183,17 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
         <button disabled={running} onClick={() => void load()}>
           {running ? <Spinner label="Loading…" /> : 'Refresh jobs'}
         </button>
-        <label className="check">
-          <input type="checkbox" checked={autoRefresh}
-            onChange={(e) => setAutoRefresh(e.target.checked)} />
-          Auto-refresh every 15s
-        </label>
+        <Toggle label="Auto-refresh every 15s" checked={autoRefresh} onChange={setAutoRefresh} />
       </div>
+      {running && !jobs && <Skeleton rows={6} label="Loading jobs" />}
       {jobs && (
         <>
           <h3>Scheduled jobs</h3>
+          {jobs.scheduledJobs.length === 0 && (
+            <EmptyState compact icon="briefcase" title="No scheduled jobs"
+              text="Nothing is scheduled to run in this org." />
+          )}
+          {jobs.scheduledJobs.length > 0 && (
           <div className="table-wrap">
             <table>
               <thead><tr>
@@ -1870,7 +2215,13 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
               </tbody>
             </table>
           </div>
+          )}
           <h3>Recent async Apex jobs</h3>
+          {jobs.asyncJobs.length === 0 && (
+            <EmptyState compact icon="briefcase" title="No async jobs"
+              text="No batch, queueable or future jobs ran recently." />
+          )}
+          {jobs.asyncJobs.length > 0 && (
           <div className="table-wrap">
             <table>
               <thead><tr>
@@ -1897,6 +2248,7 @@ function JobsPanel({ org, act }: { org: Org; act: Act }) {
               </tbody>
             </table>
           </div>
+          )}
         </>
       )}
     </section>
@@ -1939,7 +2291,7 @@ function PackagesPanel({ org, act }: { org: Org; act: Act }) {
             aria-label="Package version ID" />
           <button className="primary" disabled={running || !packageId.trim()}
             onClick={async () => {
-              if (!window.confirm(
+              if (!await confirmAction(
                 `Install package ${packageId.trim()} into ${org.target}` +
                 `${isProduction(org) ? ' — this is a PRODUCTION org' : ''}?`)) return;
               setRunning(true);
@@ -2008,7 +2360,7 @@ function ImportExportPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act
     const bad = validateApiName(exportObject) ??
       fields.map((f) => validateApiName(f, 'Field name')).find(Boolean) ??
       (fields.length ? null : 'Enter at least one field.');
-    if (bad) { window.alert(bad); return; }
+    if (bad) { infoAlert(bad); return; }
     setRunning('export');
     const soql = `SELECT ${fields.join(', ')} FROM ${exportObject.trim()} LIMIT 2000`;
     const data = await act('export', () => api.query(org.target, soql));
@@ -2029,8 +2381,8 @@ function ImportExportPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act
   async function doImport() {
     const bad = validateApiName(importObject) ??
       validateApiName(externalId || 'Id', 'External ID field');
-    if (bad) { window.alert(bad); return; }
-    if (!window.confirm(
+    if (bad) { infoAlert(bad); return; }
+    if (!await confirmAction(
       `Upsert ${rowCount} row(s) from ${csvName} into ${importObject.trim()} ` +
       `in ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?\n\n` +
       `Rows are matched on ${externalId || 'Id'}; existing records will be updated.`)) return;
@@ -2171,7 +2523,7 @@ function CopyRecordsSection({ org, orgs, act }: {
         <button className="primary" disabled={running !== null || !target || !check}
           title={check ? '' : 'Run Check first'}
           onClick={async () => {
-            if (!window.confirm(
+            if (!await confirmAction(
               `Copy up to ${check?.sourceCount ?? limit} ${objectName.trim()} ` +
               `record(s) from ${org.target} to ${target}` +
               `${targetOrg && isProduction(targetOrg) ? ' — TARGET IS PRODUCTION' : ''}?\n\n` +
@@ -2227,7 +2579,7 @@ function GraphqlPanel({ org, act }: { org: Org; act: Act }) {
       <div className="row">
         <button className="primary" disabled={running || !queryText.trim()}
           onClick={async () => {
-            if (/\bmutation\b/.test(queryText) && !window.confirm(
+            if (/\bmutation\b/.test(queryText) && !await confirmAction(
               `This is a GraphQL mutation — it will change data in ${org.target}` +
               `${isProduction(org) ? ' (PRODUCTION)' : ''}. Run it?`)) return;
             setRunning(true);
@@ -2300,8 +2652,8 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
           <button className="primary" disabled={running !== null || !name.trim()}
             onClick={async () => {
               const bad = validateSandboxName(name);
-              if (bad) { window.alert(bad); return; }
-              if (!window.confirm(
+              if (bad) { infoAlert(bad); return; }
+              if (!await confirmAction(
                 `Create ${licenseType} sandbox "${name.trim()}" ` +
                 `${sourceName.trim() ? `cloned from "${sourceName.trim()}" ` : ''}` +
                 `from ${org.target}?\n\n` +
@@ -2369,7 +2721,7 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
         <div className="row">
           <button className="danger" disabled={running !== null || !deleteTarget.trim()}
             onClick={async () => {
-              if (!window.confirm(
+              if (!await confirmAction(
                 `Delete sandbox "${deleteTarget.trim()}" permanently?\n\n` +
                 'All its data and metadata will be lost. This cannot be undone.')) return;
               setRunning('delete');
@@ -2424,7 +2776,7 @@ function CodeAnalyzerPanel({ act }: { act: Act }) {
           {running === 'run' ? <Spinner label="Scanning… (can take minutes)" /> : 'Run Code Analyzer'}
         </button>
         <button disabled={running !== null} onClick={async () => {
-          if (!window.confirm(
+          if (!await confirmAction(
             'Install the Salesforce Code Analyzer plugin?\n\n' +
             'Runs: sf plugins install @salesforce/plugin-code-analyzer')) return;
           setRunning('install');
@@ -2523,19 +2875,15 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
       <label htmlFor="backup-objects">Objects (comma separated)</label>
       <input id="backup-objects" value={objects}
         onChange={(e) => setObjects(e.target.value)} />
-      <label className="check">
-        <input type="checkbox" checked={includeMetadata}
-          onChange={(e) => setIncludeMetadata(e.target.checked)} />
-        Also retrieve metadata (Apex classes, triggers, LWC) into this folder
-      </label>
+      <Toggle label="Also retrieve metadata (Apex classes, triggers, LWC) into this folder" checked={includeMetadata} onChange={setIncludeMetadata} />
       <div className="row">
         <button className="primary" disabled={running !== null || !folder.trim()}
           onClick={async () => {
             const names = objects.split(',').map((o) => o.trim()).filter(Boolean);
             const bad = names.map((n) => validateApiName(n)).find(Boolean) ??
               (names.length ? null : 'Enter at least one object.');
-            if (bad) { window.alert(bad); return; }
-            if (!window.confirm(
+            if (bad) { infoAlert(bad); return; }
+            if (!await confirmAction(
               `Back up ${names.join(', ')} from ${org.target} into ${folder}?\n\n` +
               'Existing CSV files with the same names will be overwritten.')) return;
             setRunning('some');
@@ -2548,8 +2896,8 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
           {running === 'some' ? <Spinner label="Backing up…" /> : `Back up ${org.target}`}
         </button>
         <button disabled={running !== null || !folder.trim()}
-          onClick={() => {
-            if (window.confirm(
+          onClick={async () => {
+            if (await confirmAction(
               `Back up ALL objects from ${org.target}?\n\n` +
               'Every object with records is exported (up to 2000 rows each) ' +
               'into a new timestamped folder with a backup.json manifest. ' +
@@ -2591,17 +2939,18 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
         <div className="subpanel">
           <h3>Backup history</h3>
           {history.length === 0 && (
-            <p className="muted">No backups (backup.json) found in that folder.</p>
+            <EmptyState compact icon="database" title="No backups found"
+              text="No backup.json was found in that folder. Run a backup first." />
           )}
           {history.map((h) => (
-            <div key={h.folder} className="row">
+            <div key={h.folder} className="row backup-history-row">
               <span>
                 <strong>{h.manifest.createdAt.slice(0, 16).replace('T', ' ')}</strong>
                 <span className="muted"> · {h.manifest.org} ·{' '}
                   {h.manifest.objects.length} object(s),{' '}
                   {h.manifest.objects.reduce((n, o) => n + o.count, 0)} record(s)
                 </span>
-                <div className="muted small"><code>{h.folder}</code></div>
+                <div className="muted small backup-folder" title={h.folder}><code>{h.folder}</code></div>
               </span>
               <button onClick={() => setRestoreFolder(h.folder)}>
                 Use for restore
@@ -2641,7 +2990,7 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
           <button className="primary"
             disabled={running !== null || !restoreFolder.trim()}
             onClick={async () => {
-              if (!window.confirm(
+              if (!await confirmAction(
                 `Restore ${restoreObject.trim()} into ${org.target}` +
                 `${isProduction(org) ? ' (PRODUCTION)' : ''}?\n\n` +
                 'Records are upserted on Id from the backup CSV; ' +
@@ -2709,7 +3058,7 @@ function DeploymentsSection({ org, act }: { org: Org; act: Act }) {
                     {['InProgress', 'Pending', 'Queued'].includes(String(r.Status)) && (
                       <button className="danger" disabled={running}
                         onClick={async () => {
-                          if (!window.confirm(
+                          if (!await confirmAction(
                             `Cancel deployment ${String(r.Id)} in ${org.target}?`)) return;
                           setRunning(true);
                           const data = await act('cancel-deploy',
@@ -3045,13 +3394,9 @@ function SettingsDialog({ hiddenTabs, setHiddenTabs, showCommandBar,
             </label>
           ))}
         </div>
-        <label className="check">
-          <input type="checkbox" checked={showCommandBar}
-            onChange={(e) => setShowCommandBar(e.target.checked)} />
-          Show last sf command at the bottom
-        </label>
+        <Toggle label="Show last sf command at the bottom" checked={showCommandBar} onChange={setShowCommandBar} />
         <p className="muted small">
-          Keyboard: Ctrl/Cmd+K command palette · Ctrl/Cmd+1–9,0 switch tabs.
+          Keyboard: ⌘N add org · ⌘R refresh status · ⌘K command palette · ⌘, settings · ⌘1–9,0 switch tabs · ⌃⌘S / Ctrl+B toggle sidebar · ⌘W close window · ⌘Q quit · Esc closes dialogs.
         </p>
         <div className="row end">
           <button className="primary" onClick={onClose}>Done</button>
@@ -3084,6 +3429,7 @@ function InsightsPanel({ org, act }: { org: Org; act: Act }) {
           </span>
         )}
       </div>
+      {running && !insights && <Skeleton rows={3} label="Loading licenses" />}
       {insights && (
         <RecordsTable records={insights.licenses}
           columns={['Name', 'TotalLicenses', 'UsedLicenses', 'Status']} />
@@ -3109,6 +3455,11 @@ function HealthPanel({ org, act }: { org: Org; act: Act }) {
           {running ? <Spinner label="Checking…" /> : findings ? 'Re-run health check' : 'Run health check'}
         </button>
       </div>
+      {running && !findings && <Skeleton rows={4} label="Running health check" />}
+      {findings && findings.length === 0 && (
+        <EmptyState compact icon="check" title="All clear"
+          text="No health findings for this org." />
+      )}
       {findings?.map((f, i) => (
         <div key={i} className={`finding ${f.severity}`}>
           <strong>{f.severity === 'info' ? '✓' : '⚠'} {f.title}

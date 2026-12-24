@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.3 — 2026-12-24
+
+- Org detail page properly responsive: Instance / Org ID / Edition /
+  Login URL / Username / Status and full org details are now a clean
+  label-above-value field grid at every window size; long URLs and IDs
+  truncate with a tooltip instead of stretching or clipping, with
+  copy buttons (check-mark feedback) on Org ID, username and URLs.
+  Limits bars, licenses table, health findings and rename reflow
+  cleanly; same treatment for the record viewer, user detail, schema
+  field table and backup history
+- Mac UX: collapsible sidebar rail (⌃⌘S / Ctrl+B, persisted, org
+  initials + status dots + tooltips), right-click org context menu
+  (Open, Open Setup, Set as default, Rename, Copy username, Log out),
+  native menu bar (OrgDesk / File / Edit / View / Window / Help with
+  About, Settings, Check for Updates, toggle sidebar/theme), window
+  size/position remembered between launches, Esc closes
+  dialogs/palette/record panel, focus-visible rings everywhere
+- Empty states with icon + guidance (no orgs, logs, jobs, results,
+  backups) and loading skeletons instead of blank panels
+- Apple Human Interface Guidelines pass: macOS type scale (22/17/13/11)
+  and 8pt spacing tokens, 20px content margins, 252px source-list
+  sidebar; on/off settings are now HIG switches (settings, fresh
+  login, Tooling API, coverage, auto-refresh, metadata backup) while
+  checkboxes remain for multi-select lists; all confirmations are HIG
+  alerts with a verb button (Delete / Log Out / Deploy…, red when
+  destructive) and Cancel to its left, Return/Esc handling; dialogs
+  present as sheets; systemRed destructive colour, hairline separators,
+  lighter elevated surfaces in Dark Mode, ≥28px hit targets, and
+  Reduce Motion respected; standard shortcuts completed (⌘N, ⌘R, ⌘K,
+  ⌘,, ⌘W, ⌘Q, ⌃⌘S) in menus and keyboard
+
 ## 0.5.2 — 2026-12-24
 
 - macOS-grade UI polish: SF system typography, inline SVG icons

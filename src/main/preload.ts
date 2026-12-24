@@ -7,7 +7,7 @@ const api: OrgDeskApi = {
   refreshStatuses: () => ipcRenderer.invoke('orgs:refresh-statuses'),
   login: (req: LoginRequest) => ipcRenderer.invoke('orgs:login', req),
   cancelLogin: () => ipcRenderer.invoke('orgs:cancel-login'),
-  openOrg: (target) => ipcRenderer.invoke('orgs:open', target),
+  openOrg: (target, destination) => ipcRenderer.invoke('orgs:open', target, destination),
   displayOrg: (target) => ipcRenderer.invoke('orgs:display', target),
   setDefault: (target, devHub) => ipcRenderer.invoke('orgs:set-default', target, devHub),
   logout: (target) => ipcRenderer.invoke('orgs:logout', target),
@@ -87,6 +87,11 @@ const api: OrgDeskApi = {
     ipcRenderer.invoke('deploy:compare', target, projectDir, sourceDir, metadata),
   getRecord: (target, objectName, id) =>
     ipcRenderer.invoke('data:get-record', target, objectName, id),
+  onMenuAction: (handler) => {
+    const listener = (_e: unknown, action: string) => handler(String(action));
+    ipcRenderer.on('menu:action', listener);
+    return () => ipcRenderer.removeListener('menu:action', listener);
+  },
   updateRecordFields: (target, objectName, id, values) =>
     ipcRenderer.invoke('data:update-record', target, objectName, id, values),
 };

@@ -299,9 +299,12 @@ export function cancelLogin(): boolean {
   return true;
 }
 
-export async function openOrg(target: string): Promise<ActionResult> {
-  if (MOCK) return { ok: true, log: mockLog(commands.open(target)) };
-  return exec(commands.open(target), () => undefined);
+export async function openOrg(
+  target: string, destination?: 'setup',
+): Promise<ActionResult> {
+  const dest = destination === 'setup' ? 'setup' : undefined;
+  if (MOCK) return { ok: true, log: mockLog(commands.open(target, dest)) };
+  return exec(commands.open(target, dest), () => undefined);
 }
 
 export async function displayOrg(
