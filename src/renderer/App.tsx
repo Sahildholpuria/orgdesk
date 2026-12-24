@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  commands, isProduction, previewCommand, validateAlias, validateInstanceUrl,
+  commands, isProduction, previewCommand, recordsToCsv, validateAlias,
+  validateApiName, validateInstanceUrl, validateSandboxName,
 } from '../shared/sfCore';
 import type {
-  ActionResult, ApexTestResult, CliStatus, CommandLogEntry, DebugLog, LoginKind,
-  Org, OrgLimit, QueryResult, TestLevel,
+  ActionResult, ApexTestResult, BackupResult, CliStatus, CodeAnalyzerResult,
+  CommandLogEntry, DebugLog, InstalledPackage, JobsResult, LoginKind,
+  Org, OrgLimit, QueryResult, SandboxLicenseType, SchemaObject, TestLevel,
 } from '../shared/types';
 import { fallbackApi } from './fallbackApi';
 
@@ -40,7 +42,9 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<
-    'overview' | 'soql' | 'apex' | 'tests' | 'logs' | 'deploy'>('overview');
+    'overview' | 'schema' | 'soql' | 'graphql' | 'import' | 'users' | 'jobs' |
+    'packages' | 'sandboxes' | 'apex' | 'tests' | 'logs' | 'deploy' |
+    'analyzer' | 'backup'>('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -329,11 +333,20 @@ export default function App() {
             <div className="tabs" role="tablist">
               {([
                 ['overview', 'Overview'],
+                ['schema', 'Schema'],
                 ['soql', 'SOQL query'],
+                ['graphql', 'GraphQL'],
+                ['import', 'Import & Export'],
+                ['users', 'Users'],
+                ['jobs', 'Jobs'],
+                ['packages', 'Packages'],
+                ['sandboxes', 'Sandboxes'],
                 ['apex', 'Anonymous Apex'],
                 ['tests', 'Apex tests'],
                 ['logs', 'Debug logs'],
                 ['deploy', 'Deploy / Retrieve'],
+                ['analyzer', 'Code Analyzer'],
+                ['backup', 'Backup'],
               ] as const).map(([t, label]) => (
                 <button key={t} role="tab" aria-selected={tab === t}
                   className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
@@ -370,7 +383,17 @@ export default function App() {
               </section>
             )}
 
+            {tab === 'schema' && <SchemaPanel key={org.target} org={org} act={act} />}
             {tab === 'soql' && <SoqlPanel org={org} act={act} />}
+            {tab === 'graphql' && <GraphqlPanel org={org} act={act} />}
+            {tab === 'import' && <ImportExportPanel org={org} act={act} />}
+            {tab === 'users' && <UsersPanel key={org.target} org={org} act={act} />}
+            {tab === 'jobs' && <JobsPanel key={org.target} org={org} act={act} />}
+            {tab === 'packages' && <PackagesPanel key={org.target} org={org} act={act} />}
+            {tab === 'sandboxes' && (
+              <SandboxesPanel key={org.target} org={org} orgs={orgs} act={act} />)}
+            {tab === 'analyzer' && <CodeAnalyzerPanel act={act} />}
+            {tab === 'backup' && <BackupPanel org={org} act={act} />}
             {tab === 'apex' && <ApexPanel org={org} act={act} />}
             {tab === 'tests' && <TestsPanel org={org} act={act} />}
             {tab === 'logs' && <LogsPanel org={org} act={act} />}
@@ -619,19 +642,12 @@ function ApexPanel({ org, act }: { org: Org; act: Act }) {
   );
 }
 
-function downloadCsv(target: string, result: QueryResult) {
-  const columns = result.records[0] ? Object.keys(result.records[0]) : [];
-  const esc = (v: unknown) => {
-    const text = v === null || v === undefined ? ''
-      : typeof v === 'object' ? JSON.stringify(v) : String(v);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const csv = [columns.join(','),
-    ...result.records.map((rec) => columns.map((c) => esc(rec[c])).join(','))].join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+function downloadCsv(target: string, result: QueryResult, filename?: string) {
+  const url = URL.createObjectURL(
+    new Blob([recordsToCsv(result.records)], { type: 'text/csv' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `orgdesk-${target}-query.csv`;
+  a.download = filename ?? `orgdesk-${target}-query.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -920,5 +936,580 @@ function DonateDialog({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/* ---------- v0.4.0 panels: Schema, Users, Jobs, Packages, Import &
+   Export, GraphQL, Sandboxes, Code Analyzer, Backup. Same SLDS
+   cards/tables/buttons as the existing tabs. ---------- */
+
+function cellText(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (typeof v === 'object') {
+    const name = (v as { Name?: unknown }).Name;
+    return typeof name === 'string' ? name : JSON.stringify(v);
+  }
+  return String(v);
+}
+
+function RecordsTable({ records, columns }: {
+  records: Record<string, unknown>[]; columns?: string[];
+}) {
+  const cols = columns ?? (records[0] ? Object.keys(records[0]) : []);
+  if (!records.length) return <p className="muted">No records returned.</p>;
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>
+          {records.map((rec, i) => (
+            <tr key={i}>{cols.map((c) => <td key={c}>{cellText(rec[c])}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SchemaPanel({ org, act }: { org: Org; act: Act }) {
+  const [objects, setObjects] = useState<string[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<SchemaObject | null>(null);
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    setRunning(true);
+    const data = await act('objects', () => api.listObjects(org.target));
+    setRunning(false);
+    if (data) setObjects(data);
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [load]);
+  const shown = (objects ?? []).filter((o) =>
+    o.toLowerCase().includes(search.trim().toLowerCase()));
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>Schema in {org.target}</h3>
+        <button disabled={running} onClick={() => void load()}>
+          {running ? <Spinner label="Loading…" /> : 'Refresh objects'}
+        </button>
+        {objects && <span className="muted">{objects.length} object(s)</span>}
+      </div>
+      <input placeholder="Search objects… e.g. Account" value={search}
+        onChange={(e) => setSearch(e.target.value)} aria-label="Search objects" />
+      <div className="object-list" role="listbox" aria-label="Objects">
+        {shown.slice(0, 200).map((name) => (
+          <button key={name} className={selected?.name === name ? 'active' : ''}
+            disabled={running} onClick={async () => {
+              setRunning(true);
+              const data = await act('describe', () => api.describeObject(org.target, name));
+              setRunning(false);
+              if (data) setSelected(data);
+            }}>
+            {name}
+          </button>
+        ))}
+        {objects && shown.length === 0 && <p className="muted pad">No object matches.</p>}
+      </div>
+      {selected && (
+        <>
+          <h3>{selected.name}{selected.label ? ` — ${selected.label}` : ''}
+            <span className="muted small"> · {selected.fields.length} field(s)</span>
+          </h3>
+          <div className="table-wrap">
+            <table>
+              <thead><tr>
+                <th>Field</th><th>Label</th><th>Type</th><th>Required</th><th>References</th>
+              </tr></thead>
+              <tbody>
+                {selected.fields.map((f) => (
+                  <tr key={f.name}>
+                    <td><code>{f.name}</code></td><td>{f.label ?? ''}</td>
+                    <td>{f.type ?? ''}</td><td>{f.required ? 'Yes' : ''}</td>
+                    <td>{f.referenceTo ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function UsersPanel({ org, act }: { org: Org; act: Act }) {
+  const [result, setResult] = useState<QueryResult | null>(null);
+  const [filter, setFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [search, setSearch] = useState('');
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    setRunning(true);
+    const data = await act('users', () => api.listUsers(org.target));
+    setRunning(false);
+    if (data) setResult(data);
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [load]);
+  const records = (result?.records ?? []).filter((r) =>
+    (filter === 'all' || r.IsActive === (filter === 'active')) &&
+    JSON.stringify(r).toLowerCase().includes(search.trim().toLowerCase()));
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>Users in {org.target}</h3>
+        <button disabled={running} onClick={() => void load()}>
+          {running ? <Spinner label="Loading…" /> : 'Refresh users'}
+        </button>
+        {result && <span className="muted">{records.length} of {result.totalSize} user(s) · read-only</span>}
+      </div>
+      <div className="row">
+        <input placeholder="Search name, username, profile…" value={search}
+          onChange={(e) => setSearch(e.target.value)} aria-label="Search users" />
+        <select value={filter} aria-label="Active filter"
+          onChange={(e) => setFilter(e.target.value as typeof filter)}>
+          <option value="all">All users</option>
+          <option value="active">Active only</option>
+          <option value="inactive">Inactive only</option>
+        </select>
+      </div>
+      {result && (
+        <RecordsTable records={records}
+          columns={['Name', 'Username', 'Email', 'Profile', 'UserRole', 'IsActive', 'LastLoginDate']} />
+      )}
+    </section>
+  );
+}
+
+function JobsPanel({ org, act }: { org: Org; act: Act }) {
+  const [jobs, setJobs] = useState<JobsResult | null>(null);
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    setRunning(true);
+    const data = await act('jobs', () => api.listJobs(org.target));
+    setRunning(false);
+    if (data) setJobs(data);
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [load]);
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>Jobs in {org.target}</h3>
+        <button disabled={running} onClick={() => void load()}>
+          {running ? <Spinner label="Loading…" /> : 'Refresh jobs'}
+        </button>
+      </div>
+      {jobs && (
+        <>
+          <h3>Scheduled jobs</h3>
+          <RecordsTable records={jobs.scheduledJobs}
+            columns={['CronJobDetail', 'State', 'NextFireTime', 'PreviousFireTime']} />
+          <h3>Recent async Apex jobs</h3>
+          <RecordsTable records={jobs.asyncJobs}
+            columns={['JobType', 'Status', 'ExtendedStatus', 'CreatedDate', 'CompletedDate', 'NumberOfErrors']} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function PackagesPanel({ org, act }: { org: Org; act: Act }) {
+  const [packages, setPackages] = useState<InstalledPackage[] | null>(null);
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    setRunning(true);
+    const data = await act('packages', () => api.listPackages(org.target));
+    setRunning(false);
+    if (data) setPackages(data);
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [load]);
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>Installed packages in {org.target}</h3>
+        <button disabled={running} onClick={() => void load()}>
+          {running ? <Spinner label="Loading…" /> : 'Refresh packages'}
+        </button>
+        {packages && <span className="muted">{packages.length} package(s)</span>}
+      </div>
+      {packages && (
+        <RecordsTable
+          records={packages as unknown as Record<string, unknown>[]}
+          columns={['name', 'namespace', 'version']} />
+      )}
+    </section>
+  );
+}
+
+function ImportExportPanel({ org, act }: { org: Org; act: Act }) {
+  const [exportObject, setExportObject] = useState('Account');
+  const [exportFields, setExportFields] = useState('Id, Name');
+  const [importObject, setImportObject] = useState('Account');
+  const [externalId, setExternalId] = useState('Id');
+  const [csvName, setCsvName] = useState('');
+  const [csvText, setCsvText] = useState('');
+  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const production = isProduction(org);
+  const rowCount = csvText ? Math.max(0, csvText.trim().split(/\r?\n/).length - 1) : 0;
+
+  async function doExport() {
+    const fields = exportFields.split(',').map((f) => f.trim()).filter(Boolean);
+    const bad = validateApiName(exportObject) ??
+      fields.map((f) => validateApiName(f, 'Field name')).find(Boolean) ??
+      (fields.length ? null : 'Enter at least one field.');
+    if (bad) { window.alert(bad); return; }
+    setRunning('export');
+    const soql = `SELECT ${fields.join(', ')} FROM ${exportObject.trim()} LIMIT 2000`;
+    const data = await act('export', () => api.query(org.target, soql));
+    setRunning(null);
+    if (data) {
+      if (data.records.length) downloadCsv(org.target, data, `${exportObject.trim()}.csv`);
+      setResult({ exported: data.records.length, object: exportObject.trim() });
+    }
+  }
+
+  async function doImport() {
+    const bad = validateApiName(importObject) ??
+      validateApiName(externalId || 'Id', 'External ID field');
+    if (bad) { window.alert(bad); return; }
+    if (!window.confirm(
+      `Upsert ${rowCount} row(s) from ${csvName} into ${importObject.trim()} ` +
+      `in ${org.target}${production ? ' — this is a PRODUCTION org' : ''}?\n\n` +
+      `Rows are matched on ${externalId || 'Id'}; existing records will be updated.`)) return;
+    setRunning('import');
+    const data = await act('import',
+      () => api.importCsv(org.target, importObject.trim(), externalId.trim() || 'Id', csvText),
+      `Import finished for ${importObject.trim()}.`);
+    setRunning(null);
+    if (data) setResult(data);
+  }
+
+  return (
+    <section className="card">
+      {production && (
+        <div className="banner error">
+          {org.target} is a production org — imports here change real data.
+        </div>
+      )}
+      <h3>Export to CSV</h3>
+      <label htmlFor="export-object">Object</label>
+      <input id="export-object" value={exportObject}
+        onChange={(e) => setExportObject(e.target.value)} />
+      <label htmlFor="export-fields">Fields (comma separated, max 2000 rows)</label>
+      <input id="export-fields" value={exportFields}
+        onChange={(e) => setExportFields(e.target.value)} />
+      <div className="row">
+        <button className="primary" disabled={running !== null}
+          onClick={() => void doExport()}>
+          {running === 'export' ? <Spinner label="Exporting…" /> : 'Export CSV'}
+        </button>
+      </div>
+      <div className="subpanel">
+        <h3>Import CSV (upsert)</h3>
+        <label htmlFor="import-object">Object</label>
+        <input id="import-object" value={importObject}
+          onChange={(e) => setImportObject(e.target.value)} />
+        <label htmlFor="external-id">External ID field (match rows on this)</label>
+        <input id="external-id" value={externalId}
+          onChange={(e) => setExternalId(e.target.value)} />
+        <label htmlFor="import-file">CSV file with a header row</label>
+        <input id="import-file" type="file" accept=".csv,text/csv"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            setCsvName(file.name);
+            setCsvText(await file.text());
+          }} />
+        {csvName && <p className="muted small">{csvName} · {rowCount} data row(s)</p>}
+        <div className="row">
+          <button className="primary" disabled={running !== null || !csvText}
+            onClick={() => void doImport()}>
+            {running === 'import'
+              ? <Spinner label="Importing… (Bulk API)" />
+              : `Import into ${org.target}`}
+          </button>
+        </div>
+        <p className="muted small">
+          Runs <code>sf data upsert bulk</code>. You will be asked to confirm first.
+        </p>
+      </div>
+      {result && <pre className="output">{JSON.stringify(result, null, 2)}</pre>}
+    </section>
+  );
+}
+
+const GRAPHQL_SAMPLE = `query {
+  uiapi {
+    query {
+      Account(first: 5) {
+        edges {
+          node {
+            Id
+            Name { value }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+function GraphqlPanel({ org, act }: { org: Org; act: Act }) {
+  const [queryText, setQueryText] = useState(GRAPHQL_SAMPLE);
+  const [output, setOutput] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  return (
+    <section className="card">
+      <label htmlFor="graphql">GraphQL against {org.target}</label>
+      <textarea id="graphql" rows={12} value={queryText}
+        onChange={(e) => setQueryText(e.target.value)} />
+      <div className="row">
+        <button className="primary" disabled={running || !queryText.trim()}
+          onClick={async () => {
+            if (/\bmutation\b/.test(queryText) && !window.confirm(
+              `This is a GraphQL mutation — it will change data in ${org.target}` +
+              `${isProduction(org) ? ' (PRODUCTION)' : ''}. Run it?`)) return;
+            setRunning(true);
+            const data = await act('graphql', () => api.graphql(org.target, queryText));
+            setRunning(false);
+            if (data) setOutput(JSON.stringify(data, null, 2));
+          }}>
+          {running ? <Spinner label="Running…" /> : 'Run GraphQL'}
+        </button>
+        <span className="muted small">Runs <code>sf api request graphql</code></span>
+      </div>
+      {output && <pre className="output">{output}</pre>}
+    </section>
+  );
+}
+
+function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act }) {
+  const [result, setResult] = useState<QueryResult | null>(null);
+  const [name, setName] = useState('');
+  const [licenseType, setLicenseType] = useState<SandboxLicenseType>('Developer');
+  const [deleteTarget, setDeleteTarget] = useState('');
+  const [output, setOutput] = useState<string | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setRunning('list');
+    const data = await act('sandboxes', () => api.listSandboxes(org.target));
+    setRunning(null);
+    if (data) setResult(data);
+  }, [org.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [load]);
+
+  return (
+    <section className="card">
+      <p className="muted small">
+        Sandboxes belong to a production org — select your production / Dev Hub
+        org on the left, then list, create or delete its sandboxes here.
+        Currently selected: <strong>{org.target}</strong>
+        {org.isSandbox ? ' (this is a sandbox, so the list will probably be empty)' : ''}
+      </p>
+      <div className="row">
+        <h3>Sandboxes of {org.target}</h3>
+        <button disabled={running !== null} onClick={() => void load()}>
+          {running === 'list' ? <Spinner label="Loading…" /> : 'Refresh sandboxes'}
+        </button>
+      </div>
+      {result && (
+        <RecordsTable records={result.records}
+          columns={['SandboxName', 'LicenseType', 'Status', 'CreatedDate']} />
+      )}
+      <div className="subpanel">
+        <h3>Create sandbox</h3>
+        <label htmlFor="sandbox-name">Name (alphanumeric, max 10 characters)</label>
+        <input id="sandbox-name" placeholder="QADev" value={name}
+          onChange={(e) => setName(e.target.value)} />
+        <label htmlFor="sandbox-license">License type</label>
+        <select id="sandbox-license" value={licenseType}
+          onChange={(e) => setLicenseType(e.target.value as SandboxLicenseType)}>
+          <option value="Developer">Developer</option>
+          <option value="Developer_Pro">Developer Pro</option>
+          <option value="Partial">Partial</option>
+          <option value="Full">Full</option>
+        </select>
+        <div className="row">
+          <button className="primary" disabled={running !== null || !name.trim()}
+            onClick={async () => {
+              const bad = validateSandboxName(name);
+              if (bad) { window.alert(bad); return; }
+              if (!window.confirm(
+                `Create ${licenseType} sandbox "${name.trim()}" from ${org.target}?\n\n` +
+                'This uses one of your sandbox licenses and can take a while ' +
+                'to finish copying.')) return;
+              setRunning('create');
+              const data = await act('create-sandbox',
+                () => api.createSandbox(org.target, name.trim(), licenseType),
+                `Sandbox ${name.trim()} creation started.`);
+              setRunning(null);
+              if (data) setOutput(JSON.stringify(data, null, 2));
+            }}>
+            {running === 'create' ? <Spinner label="Starting…" /> : 'Create sandbox'}
+          </button>
+        </div>
+      </div>
+      <div className="subpanel">
+        <h3>Delete sandbox</h3>
+        <p className="muted small">
+          Deleting needs the sandbox's own alias or username from your org list
+          (that is how the Salesforce CLI identifies it).
+        </p>
+        <label htmlFor="sandbox-delete">Sandbox alias / username</label>
+        <div className="row">
+          <input id="sandbox-delete" placeholder="e.g. QA-Dev" value={deleteTarget}
+            onChange={(e) => setDeleteTarget(e.target.value)} />
+          <select aria-label="Pick a sandbox org" value=""
+            onChange={(e) => setDeleteTarget(e.target.value)}>
+            <option value="">Pick from org list…</option>
+            {orgs.filter((o) => o.isSandbox).map((o) => (
+              <option key={o.username} value={o.target}>{o.target}</option>
+            ))}
+          </select>
+        </div>
+        <div className="row">
+          <button className="danger" disabled={running !== null || !deleteTarget.trim()}
+            onClick={async () => {
+              if (!window.confirm(
+                `Delete sandbox "${deleteTarget.trim()}" permanently?\n\n` +
+                'All its data and metadata will be lost. This cannot be undone.')) return;
+              setRunning('delete');
+              const data = await act('delete-sandbox',
+                () => api.deleteSandbox(deleteTarget.trim()),
+                `Sandbox ${deleteTarget.trim()} deleted.`);
+              setRunning(null);
+              if (data) { setOutput(JSON.stringify(data, null, 2)); void load(); }
+            }}>
+            {running === 'delete' ? <Spinner label="Deleting…" /> : 'Delete sandbox'}
+          </button>
+        </div>
+      </div>
+      {output && <pre className="output">{output}</pre>}
+    </section>
+  );
+}
+
+function CodeAnalyzerPanel({ act }: { act: Act }) {
+  const [projectDir, setProjectDir] = useState('');
+  const [targetPath, setTargetPath] = useState('force-app');
+  const [result, setResult] = useState<CodeAnalyzerResult | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  return (
+    <section className="card">
+      <h3>Salesforce Code Analyzer</h3>
+      <p className="muted small">
+        Scans your local project code (Apex, LWC, flows) with Salesforce's
+        Code Analyzer plugin. Some engines also need Java 11+ installed.
+      </p>
+      <label htmlFor="analyzer-dir">Salesforce project folder</label>
+      <div className="row">
+        <input id="analyzer-dir" placeholder="/path/to/your/sfdx-project"
+          value={projectDir} onChange={(e) => setProjectDir(e.target.value)} />
+        <button onClick={async () => {
+          const folder = await api.chooseFolder();
+          if (folder) setProjectDir(folder);
+        }}>Choose folder…</button>
+      </div>
+      <label htmlFor="analyzer-target">Path to scan (inside the project)</label>
+      <input id="analyzer-target" value={targetPath}
+        onChange={(e) => setTargetPath(e.target.value)} />
+      <div className="row">
+        <button className="primary" disabled={running !== null || !projectDir.trim()}
+          onClick={async () => {
+            setRunning('run');
+            const data = await act('analyzer',
+              () => api.runCodeAnalyzer(projectDir, targetPath.trim() || 'force-app'));
+            setRunning(null);
+            if (data) setResult(data);
+          }}>
+          {running === 'run' ? <Spinner label="Scanning… (can take minutes)" /> : 'Run Code Analyzer'}
+        </button>
+        <button disabled={running !== null} onClick={async () => {
+          if (!window.confirm(
+            'Install the Salesforce Code Analyzer plugin?\n\n' +
+            'Runs: sf plugins install @salesforce/plugin-code-analyzer')) return;
+          setRunning('install');
+          await act('analyzer-install', () => api.installCodeAnalyzer(),
+            'Code Analyzer plugin installed. Run the scan again.');
+          setRunning(null);
+        }}>
+          {running === 'install'
+            ? <Spinner label="Installing plugin…" />
+            : 'Install Code Analyzer plugin'}
+        </button>
+      </div>
+      {result && (
+        <>
+          <p className="muted">{result.summary}</p>
+          <RecordsTable
+            records={result.violations as unknown as Record<string, unknown>[]}
+            columns={['severity', 'rule', 'engine', 'message', 'file', 'line']} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function BackupPanel({ org, act }: { org: Org; act: Act }) {
+  const [folder, setFolder] = useState('');
+  const [objects, setObjects] = useState('Account, Contact, Opportunity, Lead, Case');
+  const [includeMetadata, setIncludeMetadata] = useState(false);
+  const [result, setResult] = useState<BackupResult | null>(null);
+  const [running, setRunning] = useState(false);
+  return (
+    <section className="card">
+      <h3>Backup {org.target}</h3>
+      <p className="muted small">
+        Writes one CSV per object (all fields, up to 2000 rows each) into a
+        folder on this computer. Nothing is changed in the org.
+      </p>
+      <label htmlFor="backup-folder">Backup folder</label>
+      <div className="row">
+        <input id="backup-folder" placeholder="/path/to/backup-folder" value={folder}
+          onChange={(e) => setFolder(e.target.value)} />
+        <button onClick={async () => {
+          const chosen = await api.chooseFolder();
+          if (chosen) setFolder(chosen);
+        }}>Choose folder…</button>
+      </div>
+      <label htmlFor="backup-objects">Objects (comma separated)</label>
+      <input id="backup-objects" value={objects}
+        onChange={(e) => setObjects(e.target.value)} />
+      <label className="check">
+        <input type="checkbox" checked={includeMetadata}
+          onChange={(e) => setIncludeMetadata(e.target.checked)} />
+        Also retrieve metadata (Apex classes, triggers, LWC) into this folder
+      </label>
+      <div className="row">
+        <button className="primary" disabled={running || !folder.trim()}
+          onClick={async () => {
+            const names = objects.split(',').map((o) => o.trim()).filter(Boolean);
+            const bad = names.map((n) => validateApiName(n)).find(Boolean) ??
+              (names.length ? null : 'Enter at least one object.');
+            if (bad) { window.alert(bad); return; }
+            if (!window.confirm(
+              `Back up ${names.join(', ')} from ${org.target} into ${folder}?\n\n` +
+              'Existing CSV files with the same names will be overwritten.')) return;
+            setRunning(true);
+            const data = await act('backup',
+              () => api.backup(org.target, folder, names, includeMetadata),
+              `Backup of ${org.target} finished.`);
+            setRunning(false);
+            if (data) setResult(data);
+          }}>
+          {running ? <Spinner label="Backing up…" /> : `Back up ${org.target}`}
+        </button>
+      </div>
+      {result && (
+        <>
+          {result.files.length > 0 && (
+            <ul className="file-list">
+              {result.files.map((f) => <li key={f}><code>{f}</code></li>)}
+            </ul>
+          )}
+          {result.metadataRetrieved && <p className="muted">Metadata retrieved into the folder.</p>}
+          {result.errors.map((e) => <div key={e} className="banner error">{e}</div>)}
+        </>
+      )}
+    </section>
   );
 }

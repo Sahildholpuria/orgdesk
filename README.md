@@ -56,6 +56,15 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Apex tests** — run all local tests or named classes, with code coverage and a pass/fail table.
 - **Debug logs** — list an org's logs and read them in the app.
 - **Deploy / Retrieve** — pick your Salesforce project folder, validate (dry run), deploy with a test level, or retrieve metadata. Production deploys ask first.
+- **Schema** — searchable list of every object in the org; click one to see its fields (type, required, references).
+- **Users** — read-only list with profile, role, active status and last login; search and active/inactive filter.
+- **Jobs** — scheduled jobs and recent async Apex jobs, with status and errors.
+- **Packages** — installed packages with namespace and version.
+- **Import & Export** — export an object's fields to CSV, or import a CSV with Bulk API upsert on an external ID field (confirmation first, extra warning on production).
+- **GraphQL** — run GraphQL queries against the org and read pretty-printed JSON; mutations ask first.
+- **Sandboxes** — list a production org's sandboxes, create a new one (Developer / Developer Pro / Partial / Full), or delete one with a strong confirmation.
+- **Code Analyzer** — scan your local project with Salesforce Code Analyzer and see violations in a table; installs the plugin for you if it's missing.
+- **Backup** — one CSV per object (all fields, up to 2000 rows each) into a folder you choose, with optional metadata retrieve.
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
 - **Toast messages** that dismiss themselves, and the Salesforce SLDS spinner wherever something is loading.
 - **Light / Dark mode** — one tap on the ☾/☀ icon at the top of the sidebar; remembered between launches.
@@ -111,6 +120,15 @@ Nowhere in OrgDesk. It reads them from the Salesforce CLI (`sf org list`) every 
 | Debug logs | `sf apex list log --target-org UAT --json` |
 | Deploy | `sf project deploy start --target-org UAT --source-dir force-app --json` |
 | Retrieve | `sf project retrieve start --target-org UAT --source-dir force-app --json` |
+| Schema | `sf sobject list` / `sf sobject describe --sobject Account --target-org UAT --json` |
+| Users / Jobs | `sf data query --target-org UAT --query "SELECT … FROM User/AsyncApexJob/CronTrigger" --json` |
+| Packages | `sf package installed list --target-org UAT --json` |
+| Export | `sf data query --target-org UAT --query "SELECT Id, Name FROM Account" --json` → CSV |
+| Import | `sf data upsert bulk --sobject Account --file <csv> --external-id Id --target-org UAT --wait 10 --json` |
+| GraphQL | `sf api request graphql --target-org UAT --body <query-file>` |
+| Sandboxes | `sf data query --use-tooling-api … FROM SandboxInfo` · `sf org create sandbox --name QADev --license-type Developer --target-org Prod --async --json` · `sf org delete sandbox --target-org QA-Dev --no-prompt --json` |
+| Code Analyzer | `sf code-analyzer run --target force-app --output-file <results.json>` |
+| Backup | `sf data query … "SELECT FIELDS(ALL) FROM Account LIMIT 2000"` → CSV per object |
 
 ## Run from source
 

@@ -24,6 +24,24 @@ const api: OrgDeskApi = {
   renameAlias: (username, oldAlias, newAlias) =>
     ipcRenderer.invoke('orgs:rename-alias', username, oldAlias, newAlias),
   chooseFolder: () => ipcRenderer.invoke('dialog:choose-folder'),
+  listObjects: (target) => ipcRenderer.invoke('schema:list-objects', target),
+  describeObject: (target, objectName) =>
+    ipcRenderer.invoke('schema:describe', target, objectName),
+  listUsers: (target) => ipcRenderer.invoke('orgs:users', target),
+  listJobs: (target) => ipcRenderer.invoke('orgs:jobs', target),
+  listPackages: (target) => ipcRenderer.invoke('orgs:packages', target),
+  importCsv: (target, objectName, externalId, csvText) =>
+    ipcRenderer.invoke('data:import-csv', target, objectName, externalId, csvText),
+  graphql: (target, queryText) => ipcRenderer.invoke('data:graphql', target, queryText),
+  listSandboxes: (target) => ipcRenderer.invoke('sandboxes:list', target),
+  createSandbox: (target, name, licenseType) =>
+    ipcRenderer.invoke('sandboxes:create', target, name, licenseType),
+  deleteSandbox: (sandboxTarget) => ipcRenderer.invoke('sandboxes:delete', sandboxTarget),
+  runCodeAnalyzer: (projectDir, targetPath) =>
+    ipcRenderer.invoke('analyzer:run', projectDir, targetPath),
+  installCodeAnalyzer: () => ipcRenderer.invoke('analyzer:install'),
+  backup: (target, folder, objects, includeMetadata) =>
+    ipcRenderer.invoke('orgs:backup', target, folder, objects, includeMetadata),
 };
 
 contextBridge.exposeInMainWorld('orgdesk', api);

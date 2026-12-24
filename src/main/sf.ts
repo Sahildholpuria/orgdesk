@@ -1,19 +1,29 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { shell } from 'electron';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync, statSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  commands, parseDebugLogs, parseLimits, parseLogBody, parseOrgList, parseSfJson,
-  parseTestResult, previewCommand, redact, redactText,
-  validateAlias, validateClassNames, validateInstanceUrl, resolveWindowsSf, logoutUrlFor,
+  ASYNC_JOBS_SOQL, SANDBOXES_SOQL, SCHEDULED_JOBS_SOQL, USERS_SOQL,
+  commands, parseDebugLogs, parseDescribe, parseLimits, parseLogBody, parseObjectList,
+  parseOrgList, parsePackages, parseSfJson, parseTestResult, parseViolations,
+  previewCommand, recordsToCsv, redact, redactText,
+  validateAlias, validateApiName, validateClassNames, validateInstanceUrl,
+  validateRelativePath, validateSandboxName, validateSandboxTarget,
+  resolveWindowsSf, logoutUrlFor,
 } from '../shared/sfCore';
 import type {
-  ActionResult, ApexTestResult, CliStatus, CommandLogEntry, DebugLog, DeployRequest,
-  LoginRequest, Org, OrgLimit, QueryResult, RetrieveRequest,
+  ActionResult, ApexTestResult, BackupResult, CliStatus, CodeAnalyzerResult,
+  CommandLogEntry, DebugLog, DeployRequest, InstalledPackage, JobsResult,
+  LoginRequest, Org, OrgLimit, QueryResult, RetrieveRequest, SandboxLicenseType,
+  SchemaObject,
 } from '../shared/types';
-import { mockLimits, mockLogBody, mockLogs, mockOrgs, mockQuery, mockTestResult } from './mock';
+import {
+  mockCodeAnalyzer, mockDescribe, mockGraphql, mockJobs, mockLimits, mockLogBody,
+  mockLogs, mockObjects, mockOrgs, mockPackages, mockQuery, mockSandboxes,
+  mockTestResult, mockUsers,
+} from './mock';
 
 const MOCK = process.env.ORGDESK_MOCK === '1';
 interface CommandSpec {
@@ -330,15 +340,7 @@ export async function logout(target: string): Promise<ActionResult<Org[]>> {
 export async function query(target: string, soql: string): Promise<ActionResult<QueryResult>> {
   const args = commands.query(target, soql);
   if (MOCK) return { ok: true, data: mockQuery(soql), log: mockLog(args) };
-  return exec(args, (p) => {
-    const r = (p.result ?? {}) as { totalSize?: number; records?: Record<string, unknown>[] };
-    const records = (r.records ?? []).map((rec) => {
-      const { attributes, ...rest } = rec as Record<string, unknown> & { attributes?: unknown };
-      void attributes;
-      return redact(rest) as Record<string, unknown>;
-    });
-    return { totalSize: r.totalSize ?? records.length, records };
-  });
+  return exec(args, parseQueryPayload);
 }
 
 export async function runApex(
@@ -443,4 +445,283 @@ export async function renameAlias(
   if (oldAlias && oldAlias !== alias) await exec(commands.aliasUnset(oldAlias), () => undefined);
   const refreshed = await listOrgs();
   return { ok: true, data: refreshed.data ?? [], log: res.log };
+}
+
+function parseQueryPayload(p: ReturnType<typeof parseSfJson>): QueryResult {
+  const r = (p.result ?? {}) as { totalSize?: number; records?: Record<string, unknown>[] };
+  const records = (r.records ?? []).map((rec) => {
+    const { attributes, ...rest } = rec as Record<string, unknown> & { attributes?: unknown };
+    void attributes;
+    return redact(rest) as Record<string, unknown>;
+  });
+  return { totalSize: r.totalSize ?? records.length, records };
+}
+
+function invalid<T>(error: string, args: string[]): ActionResult<T> {
+  return { ok: false, error, log: mockLog(args) };
+}
+
+export async function listObjects(target: string): Promise<ActionResult<string[]>> {
+  const args = commands.listObjects(target);
+  if (MOCK) return { ok: true, data: [...mockObjects], log: mockLog(args) };
+  return exec(args, (p) => parseObjectList(p));
+}
+
+export async function describeObject(
+  target: string, objectName: string,
+): Promise<ActionResult<SchemaObject>> {
+  const args = commands.describeObject(target, objectName.trim());
+  const bad = validateApiName(objectName);
+  if (bad) return invalid(bad, args);
+  if (MOCK) return { ok: true, data: mockDescribe(objectName.trim()), log: mockLog(args) };
+  return exec(args, (p) => parseDescribe(p, objectName.trim()));
+}
+
+export async function listUsers(target: string): Promise<ActionResult<QueryResult>> {
+  if (MOCK) return { ok: true, data: structuredClone(mockUsers), log: mockLog(commands.query(target, USERS_SOQL)) };
+  return query(target, USERS_SOQL);
+}
+
+export async function listJobs(target: string): Promise<ActionResult<JobsResult>> {
+  if (MOCK) return { ok: true, data: structuredClone(mockJobs), log: mockLog(commands.query(target, ASYNC_JOBS_SOQL)) };
+  const [asyncRes, scheduledRes] = await Promise.all([
+    query(target, ASYNC_JOBS_SOQL), query(target, SCHEDULED_JOBS_SOQL),
+  ]);
+  if (!asyncRes.ok) return { ok: false, error: asyncRes.error, log: asyncRes.log };
+  return {
+    ok: true,
+    data: {
+      asyncJobs: asyncRes.data?.records ?? [],
+      scheduledJobs: scheduledRes.data?.records ?? [],
+    },
+    log: asyncRes.log,
+  };
+}
+
+export async function listPackages(target: string): Promise<ActionResult<InstalledPackage[]>> {
+  const args = commands.installedPackages(target);
+  if (MOCK) return { ok: true, data: structuredClone(mockPackages), log: mockLog(args) };
+  return exec(args, (p) => parsePackages(p));
+}
+
+export async function importCsv(
+  target: string, objectName: string, externalId: string, csvText: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.upsertBulk(target, objectName.trim(), '<temp-file>', externalId.trim() || 'Id');
+  const bad = validateApiName(objectName) ??
+    validateApiName(externalId.trim() || 'Id', 'External ID field');
+  if (bad) return invalid(bad, args);
+  if (!csvText.trim()) return invalid('Choose a CSV file with a header row first.', args);
+  if (csvText.length > 20_000_000) return invalid('That CSV is over 20 MB — split it into smaller files.', args);
+  if (MOCK) {
+    const rows = Math.max(0, csvText.trim().split(/\r?\n/).length - 1);
+    return {
+      ok: true,
+      data: { status: 'Succeeded (demo)', numberRecordsProcessed: rows, numberRecordsFailed: 0 },
+      log: mockLog(args),
+    };
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'orgdesk-'));
+  const file = join(dir, 'import.csv');
+  try {
+    await writeFile(file, csvText, 'utf8');
+    return await exec(
+      commands.upsertBulk(target, objectName.trim(), file, externalId.trim() || 'Id'),
+      (p) => redact((p.result ?? {}) as Record<string, unknown>) as Record<string, unknown>,
+      15 * 60_000,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function graphql(
+  target: string, queryText: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.graphql(target, '<temp-file>');
+  if (!queryText.trim()) return invalid('Enter a GraphQL query first.', args);
+  if (MOCK) return { ok: true, data: structuredClone(mockGraphql), log: mockLog(args) };
+  const bin = await findBinary();
+  if (!bin) return exec(args, () => ({}));
+  const dir = await mkdtemp(join(tmpdir(), 'orgdesk-'));
+  const file = join(dir, 'query.graphql');
+  try {
+    await writeFile(file, queryText, 'utf8');
+    const realArgs = commands.graphql(target, file);
+    const out = await run(bin, realArgs, 120_000);
+    const log = logEntry(bin.label, realArgs, out, out.code === 0);
+    if (out.code !== 0) {
+      return {
+        ok: false,
+        error: redactText(out.stderr || out.stdout || 'GraphQL request failed.').slice(0, 600),
+        log,
+      };
+    }
+    let data: Record<string, unknown>;
+    try {
+      data = redact(JSON.parse(out.stdout)) as Record<string, unknown>;
+    } catch {
+      data = { response: redactText(out.stdout.trim()) };
+    }
+    return { ok: true, data, log };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function listSandboxes(target: string): Promise<ActionResult<QueryResult>> {
+  const args = commands.toolingQuery(target, SANDBOXES_SOQL);
+  if (MOCK) return { ok: true, data: structuredClone(mockSandboxes), log: mockLog(args) };
+  return exec(args, parseQueryPayload);
+}
+
+export async function createSandbox(
+  target: string, name: string, licenseType: SandboxLicenseType,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.createSandbox(target, name.trim(), licenseType);
+  const bad = validateSandboxName(name);
+  if (bad) return invalid(bad, args);
+  if (!['Developer', 'Developer_Pro', 'Partial', 'Full'].includes(licenseType))
+    return invalid('Choose a sandbox license type.', args);
+  if (MOCK) {
+    return {
+      ok: true,
+      data: { status: 'Started (demo)', sandboxName: name.trim(), licenseType },
+      log: mockLog(args),
+    };
+  }
+  return exec(args,
+    (p) => redact((p.result ?? {}) as Record<string, unknown>) as Record<string, unknown>,
+    15 * 60_000);
+}
+
+export async function deleteSandbox(
+  sandboxTarget: string,
+): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.deleteSandbox(sandboxTarget.trim());
+  const bad = validateSandboxTarget(sandboxTarget);
+  if (bad) return invalid(bad, args);
+  if (MOCK) {
+    return { ok: true, data: { status: 'Deleted (demo)', sandbox: sandboxTarget.trim() }, log: mockLog(args) };
+  }
+  return exec(args,
+    (p) => redact((p.result ?? {}) as Record<string, unknown>) as Record<string, unknown>,
+    15 * 60_000);
+}
+
+export async function runCodeAnalyzer(
+  projectDir: string, targetPath: string,
+): Promise<ActionResult<CodeAnalyzerResult>> {
+  const args = commands.codeAnalyzer(targetPath.trim() || 'force-app', '<temp-file>');
+  if (!projectDir.trim()) return invalid('Choose your Salesforce project folder first.', args);
+  const bad = validateRelativePath(targetPath.trim() || 'force-app');
+  if (bad) return invalid(bad, args);
+  if (MOCK) return { ok: true, data: structuredClone(mockCodeAnalyzer), log: mockLog(args) };
+  const bin = await findBinary();
+  if (!bin) return exec(args, () => ({ violations: [], summary: '' }));
+  const dir = await mkdtemp(join(tmpdir(), 'orgdesk-'));
+  const outputFile = join(dir, 'code-analyzer.json');
+  try {
+    const realArgs = commands.codeAnalyzer(targetPath.trim() || 'force-app', outputFile);
+    const out = await run(bin, realArgs, 20 * 60_000, projectDir);
+    let violations: CodeAnalyzerResult['violations'] | null = null;
+    try {
+      violations = parseViolations(JSON.parse(await readFile(outputFile, 'utf8')));
+    } catch { violations = null; }
+    const log = logEntry(bin.label, realArgs, out, violations !== null);
+    if (violations === null) {
+      const text = `${out.stdout}\n${out.stderr}`;
+      const pluginMissing = /code-analyzer.*(not found|is not a sf command|command not found)|No such command/i.test(text);
+      return {
+        ok: false,
+        error: pluginMissing
+          ? 'Salesforce Code Analyzer plugin is not installed. Use the install button below, then run again.'
+          : redactText(out.stderr || out.stdout || 'Code Analyzer did not produce results.').slice(0, 600),
+        data: pluginMissing ? { violations: [], summary: '', pluginMissing: true } : undefined,
+        log,
+      };
+    }
+    return {
+      ok: true,
+      data: { violations, summary: `${violations.length} violation(s) found.` },
+      log,
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function installCodeAnalyzer(): Promise<ActionResult<Record<string, unknown>>> {
+  const args = commands.installCodeAnalyzer();
+  if (MOCK) return { ok: true, data: { status: 'Installed (demo)' }, log: mockLog(args) };
+  const bin = await findBinary();
+  if (!bin) return exec(args, () => ({}));
+  const out = await run(bin, args, 15 * 60_000);
+  const ok = out.code === 0;
+  return {
+    ok,
+    data: ok ? { status: 'Code Analyzer plugin installed.' } : undefined,
+    error: ok ? undefined
+      : redactText(out.stderr || out.stdout || 'Plugin install failed.').slice(0, 600),
+    log: logEntry(bin.label, args, out, ok),
+  };
+}
+
+export async function backup(
+  target: string, folder: string, objects: string[], includeMetadata: boolean,
+): Promise<ActionResult<BackupResult>> {
+  const args = commands.query(target, 'SELECT FIELDS(ALL) FROM <object> LIMIT 2000');
+  if (!folder.trim()) return invalid('Choose a backup folder first.', args);
+  const names = [...new Set(objects.map((o) => o.trim()).filter(Boolean))];
+  if (!names.length) return invalid('Enter at least one object to back up.', args);
+  for (const name of names) {
+    const bad = validateApiName(name);
+    if (bad) return invalid(bad, args);
+  }
+  if (MOCK) {
+    return {
+      ok: true,
+      data: {
+        files: names.map((n) => join(folder, `${n}.csv`)),
+        metadataRetrieved: includeMetadata, errors: [],
+      },
+      log: mockLog(args),
+    };
+  }
+  try {
+    if (!statSync(folder).isDirectory())
+      return invalid('That backup folder does not exist.', args);
+  } catch {
+    return invalid('That backup folder does not exist.', args);
+  }
+  const files: string[] = [];
+  const errors: string[] = [];
+  let lastLog: CommandLogEntry = mockLog(args);
+  for (const name of names) {
+    const res = await query(target, `SELECT FIELDS(ALL) FROM ${name} LIMIT 2000`);
+    lastLog = res.log;
+    if (!res.ok || !res.data) {
+      errors.push(`${name}: ${res.error ?? 'query failed'}`);
+      continue;
+    }
+    const file = join(folder, `${name}.csv`);
+    await writeFile(file, recordsToCsv(res.data.records), 'utf8');
+    files.push(file);
+  }
+  let metadataRetrieved = false;
+  if (includeMetadata) {
+    const res = await retrieve(target, {
+      projectDir: folder, sourceDir: 'force-app',
+      metadata: 'ApexClass,ApexTrigger,LightningComponentBundle',
+    });
+    lastLog = res.log;
+    metadataRetrieved = res.ok;
+    if (!res.ok) errors.push(`Metadata: ${res.error ?? 'retrieve failed'}`);
+  }
+  return {
+    ok: files.length > 0 || metadataRetrieved,
+    data: { files, metadataRetrieved, errors },
+    error: files.length === 0 && !metadataRetrieved ? errors.join('; ') : undefined,
+    log: lastLog,
+  };
 }

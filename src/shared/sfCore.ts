@@ -1,4 +1,4 @@
-import type { ApexTestResult, DebugLog, DeployRequest, LoginRequest, Org, OrgKind, OrgLimit, RetrieveRequest } from './types';
+import type { ApexTestResult, CodeViolation, DebugLog, DeployRequest, InstalledPackage, LoginRequest, Org, OrgKind, OrgLimit, RetrieveRequest, SandboxLicenseType, SchemaObject } from './types';
 
 /**
  * Pure, testable core: command construction, org-list parsing and redaction.
@@ -143,7 +143,53 @@ export const commands = {
   },
   aliasSet: (alias: string, username: string) => ['alias', 'set', `${alias}=${username}`, '--json'],
   aliasUnset: (alias: string) => ['alias', 'unset', alias, '--json'],
+  listObjects: (target: string) => ['sobject', 'list', '--target-org', target, '--json'],
+  describeObject: (target: string, objectName: string) => [
+    'sobject', 'describe', '--sobject', objectName, '--target-org', target, '--json',
+  ],
+  toolingQuery: (target: string, soql: string) => [
+    'data', 'query', '--use-tooling-api', '--target-org', target, '--query', soql, '--json',
+  ],
+  installedPackages: (target: string) => [
+    'package', 'installed', 'list', '--target-org', target, '--json',
+  ],
+  upsertBulk: (target: string, objectName: string, file: string, externalId: string) => [
+    'data', 'upsert', 'bulk', '--sobject', objectName, '--file', file,
+    '--external-id', externalId, '--target-org', target, '--wait', '10', '--json',
+  ],
+  // Dedicated GraphQL command; --body takes a file path. It does not
+  // reliably support --json, so stdout is the raw GraphQL response.
+  graphql: (target: string, bodyFile: string) => [
+    'api', 'request', 'graphql', '--target-org', target, '--body', bodyFile,
+  ],
+  createSandbox: (target: string, name: string, licenseType: SandboxLicenseType) => [
+    'org', 'create', 'sandbox', '--name', name, '--license-type', licenseType,
+    '--target-org', target, '--async', '--no-prompt', '--json',
+  ],
+  // NOTE: delete has no --name flag; --target-org is the sandbox's own
+  // alias/username (the production org is found from its auth record).
+  deleteSandbox: (sandboxTarget: string) => [
+    'org', 'delete', 'sandbox', '--target-org', sandboxTarget, '--no-prompt', '--json',
+  ],
+  // Code Analyzer v4+ rejects --json; results go to --output-file.
+  codeAnalyzer: (targetPath: string, outputFile: string) => [
+    'code-analyzer', 'run', '--target', targetPath, '--output-file', outputFile,
+  ],
+  installCodeAnalyzer: () => ['plugins', 'install', '@salesforce/plugin-code-analyzer'],
 } as const;
+
+export const USERS_SOQL =
+  'SELECT Id, Name, Username, Email, Profile.Name, IsActive, LastLoginDate, UserRole.Name ' +
+  'FROM User ORDER BY Name LIMIT 500';
+export const ASYNC_JOBS_SOQL =
+  'SELECT Id, JobType, Status, ExtendedStatus, CreatedDate, CompletedDate, NumberOfErrors ' +
+  'FROM AsyncApexJob ORDER BY CreatedDate DESC LIMIT 100';
+export const SCHEDULED_JOBS_SOQL =
+  'SELECT Id, CronJobDetail.Name, State, NextFireTime, PreviousFireTime ' +
+  'FROM CronTrigger ORDER BY NextFireTime LIMIT 100';
+export const SANDBOXES_SOQL =
+  'SELECT Id, SandboxName, LicenseType, Status, CreatedDate FROM SandboxInfo ' +
+  'ORDER BY SandboxName';
 
 /** `sf org list limits --json` result is a list of {name, max, remaining}. */
 export function parseLimits(payload: unknown): OrgLimit[] {
@@ -206,6 +252,115 @@ export function validateClassNames(raw: string): string | null {
   if (names.some((n) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(n)))
     return 'Test class names: letters, numbers and underscores, separated by commas.';
   return null;
+}
+
+/** Object/field API names: letters, digits, underscores (incl. __c, ns__). */
+export function validateApiName(raw: string, what = 'Object name'): string | null {
+  const v = raw.trim();
+  if (!v) return `Enter a ${what.toLowerCase()}.`;
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(v))
+    return `${what} can only contain letters, numbers and underscores.`;
+  return null;
+}
+
+/** Sandbox names: alphanumeric, max 10 chars (Salesforce rule). */
+export function validateSandboxName(raw: string): string | null {
+  const v = raw.trim();
+  if (!/^[A-Za-z0-9]{1,10}$/.test(v))
+    return 'Sandbox name must be alphanumeric and 10 characters or fewer.';
+  return null;
+}
+
+/** Sandbox alias/username used as --target-org for delete. */
+export function validateSandboxTarget(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return 'Enter the sandbox alias or username from your org list.';
+  if (!/^[A-Za-z0-9][A-Za-z0-9._@-]*$/.test(v))
+    return 'That does not look like a sandbox alias or username.';
+  return null;
+}
+
+/** Relative path inside a project folder (Code Analyzer target). */
+export function validateRelativePath(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return 'Enter a path inside the project, e.g. force-app.';
+  if (v.startsWith('/') || v.startsWith('\\') || /^[A-Za-z]:/.test(v))
+    return 'Use a path relative to the project folder, e.g. force-app.';
+  if (v.split(/[\\/]/).includes('..'))
+    return 'The path cannot contain "..".';
+  if (/[;|&$`<>\n]/.test(v)) return 'That path contains characters OrgDesk will not pass.';
+  return null;
+}
+
+export function parseObjectList(payload: unknown): string[] {
+  const result = (payload as RawOrg | undefined)?.result;
+  if (Array.isArray(result))
+    return result.filter((x): x is string => typeof x === 'string').sort();
+  return [];
+}
+
+export function parseDescribe(payload: unknown, fallbackName: string): SchemaObject {
+  const result = ((payload as RawOrg | undefined)?.result ?? {}) as RawOrg;
+  const fields = Array.isArray(result.fields) ? (result.fields as RawOrg[]) : [];
+  return {
+    name: str(result.name) ?? fallbackName,
+    label: str(result.label),
+    fields: fields.map((f) => ({
+      name: str(f.name) ?? '',
+      label: str(f.label),
+      type: str(f.type),
+      required: f.nillable === false && f.defaultedOnCreate !== true,
+      referenceTo: Array.isArray(f.referenceTo)
+        ? (f.referenceTo as unknown[]).join(', ') || undefined
+        : undefined,
+      custom: f.custom === true,
+    })).filter((f) => f.name),
+  };
+}
+
+export function parsePackages(payload: unknown): InstalledPackage[] {
+  const result = (payload as RawOrg | undefined)?.result;
+  if (!Array.isArray(result)) return [];
+  return (result as RawOrg[]).map((item) => ({
+    name: str(item.SubscriberPackageName) ?? str(item.name) ?? str(item.PackageName) ?? '(unknown)',
+    namespace: str(item.SubscriberPackageNamespace) ?? str(item.namespace),
+    version: str(item.SubscriberPackageVersionName) ??
+      (item.SubscriberPackageVersionNumber !== undefined
+        ? String(item.SubscriberPackageVersionNumber) : str(item.version)),
+    id: str(item.Id) ?? str(item.id),
+  }));
+}
+
+/** Code Analyzer JSON output: { violations: [...] } (v4/v5 shape, tolerant). */
+export function parseViolations(payload: unknown): CodeViolation[] {
+  const root = (payload ?? {}) as RawOrg;
+  const list = Array.isArray(root.violations) ? root.violations
+    : Array.isArray(payload) ? payload : [];
+  return (list as RawOrg[]).map((v) => {
+    const loc = (Array.isArray(v.locations) ? v.locations[0] : undefined) as RawOrg | undefined;
+    return {
+      rule: str(v.rule) ?? str(v.ruleName),
+      engine: str(v.engine),
+      severity: (v.severity as string | number | undefined),
+      message: str(v.message),
+      file: str(v.file) ?? str(loc?.file),
+      line: (v.line as string | number | undefined) ??
+        (loc?.startLine as string | number | undefined),
+    };
+  });
+}
+
+/** Records -> CSV text (shared by SOQL download and Backup). */
+export function recordsToCsv(records: Record<string, unknown>[]): string {
+  if (!records.length) return '';
+  const columns = Object.keys(records[0]);
+  const esc = (v: unknown) => {
+    const text = v === null || v === undefined ? ''
+      : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return [columns.join(','),
+    ...records.map((rec) => columns.map((c) => esc(rec[c])).join(','))].join('\n');
 }
 
 export function previewCommand(binary: string, args: string[]): string {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  commands, parseOrgList, parseSfJson, redact, validateAlias, validateInstanceUrl,
+  ASYNC_JOBS_SOQL, SANDBOXES_SOQL, USERS_SOQL, commands, parseDescribe,
+  parseObjectList, parseOrgList, parsePackages, parseSfJson, parseViolations,
+  recordsToCsv, redact, validateAlias, validateApiName, validateInstanceUrl,
+  validateRelativePath, validateSandboxName, validateSandboxTarget,
 } from '../src/shared/sfCore';
 
 describe('login command', () => {
@@ -215,5 +218,115 @@ describe('org kind classification', () => {
     ]}});
     expect(orgs[0].kind).toBe('sandbox');
     expect(orgs[0].loginUrl).toBe('https://test.salesforce.com');
+  });
+});
+
+describe('v0.4.0 feature commands', () => {
+  it('builds schema, packages and tooling commands', () => {
+    expect(commands.listObjects('UAT')).toEqual(
+      ['sobject', 'list', '--target-org', 'UAT', '--json']);
+    expect(commands.describeObject('UAT', 'Account')).toEqual(
+      ['sobject', 'describe', '--sobject', 'Account', '--target-org', 'UAT', '--json']);
+    expect(commands.installedPackages('Prod')).toEqual(
+      ['package', 'installed', 'list', '--target-org', 'Prod', '--json']);
+    expect(commands.toolingQuery('Prod', SANDBOXES_SOQL)).toContain('--use-tooling-api');
+  });
+
+  it('builds bulk upsert, graphql and code analyzer commands', () => {
+    expect(commands.upsertBulk('UAT', 'Account', '/tmp/import.csv', 'External_Id__c')).toEqual([
+      'data', 'upsert', 'bulk', '--sobject', 'Account', '--file', '/tmp/import.csv',
+      '--external-id', 'External_Id__c', '--target-org', 'UAT', '--wait', '10', '--json',
+    ]);
+    // Dedicated GraphQL command with body file; no --json (unreliable there).
+    expect(commands.graphql('UAT', '/tmp/query.graphql')).toEqual(
+      ['api', 'request', 'graphql', '--target-org', 'UAT', '--body', '/tmp/query.graphql']);
+    // Code Analyzer v4+ rejects --json; results go to --output-file.
+    const analyzer = commands.codeAnalyzer('force-app', '/tmp/out.json');
+    expect(analyzer).toEqual(
+      ['code-analyzer', 'run', '--target', 'force-app', '--output-file', '/tmp/out.json']);
+    expect(analyzer).not.toContain('--json');
+    expect(commands.installCodeAnalyzer()).toEqual(
+      ['plugins', 'install', '@salesforce/plugin-code-analyzer']);
+  });
+
+  it('builds sandbox create/delete with real CLI flags', () => {
+    expect(commands.createSandbox('Prod', 'QADev', 'Developer_Pro')).toEqual([
+      'org', 'create', 'sandbox', '--name', 'QADev', '--license-type', 'Developer_Pro',
+      '--target-org', 'Prod', '--async', '--no-prompt', '--json',
+    ]);
+    // Delete has no --name flag; --target-org is the sandbox itself.
+    expect(commands.deleteSandbox('QA-Dev')).toEqual(
+      ['org', 'delete', 'sandbox', '--target-org', 'QA-Dev', '--no-prompt', '--json']);
+  });
+
+  it('fixed queries target the right objects', () => {
+    expect(USERS_SOQL).toContain('FROM User');
+    expect(ASYNC_JOBS_SOQL).toContain('FROM AsyncApexJob');
+    expect(SANDBOXES_SOQL).toContain('FROM SandboxInfo');
+  });
+});
+
+describe('v0.4.0 validators', () => {
+  it('validates API names', () => {
+    expect(validateApiName('Account')).toBeNull();
+    expect(validateApiName('Order__c')).toBeNull();
+    expect(validateApiName('ns__Thing__c')).toBeNull();
+    expect(validateApiName('Account; DROP')).not.toBeNull();
+    expect(validateApiName('')).not.toBeNull();
+    expect(validateApiName('9Lives')).not.toBeNull();
+  });
+
+  it('validates sandbox names and targets', () => {
+    expect(validateSandboxName('QADev')).toBeNull();
+    expect(validateSandboxName('ThisNameIsTooLong')).not.toBeNull();
+    expect(validateSandboxName('has-dash')).not.toBeNull();
+    expect(validateSandboxTarget('QA-Dev')).toBeNull();
+    expect(validateSandboxTarget('admin@acme.com.qadev')).toBeNull();
+    expect(validateSandboxTarget('a; rm -rf')).not.toBeNull();
+  });
+
+  it('validates relative project paths', () => {
+    expect(validateRelativePath('force-app')).toBeNull();
+    expect(validateRelativePath('force-app/main/default/classes')).toBeNull();
+    expect(validateRelativePath('../outside')).not.toBeNull();
+    expect(validateRelativePath('/etc/passwd')).not.toBeNull();
+    expect(validateRelativePath('C:\\project')).not.toBeNull();
+    expect(validateRelativePath('a;rm')).not.toBeNull();
+  });
+});
+
+describe('v0.4.0 parsers', () => {
+  it('parses object list and describe', () => {
+    expect(parseObjectList({ result: ['Contact', 'Account', 42] }))
+      .toEqual(['Account', 'Contact']);
+    const schema = parseDescribe({ result: {
+      name: 'Account', label: 'Account',
+      fields: [
+        { name: 'Name', label: 'Account Name', type: 'string', nillable: false },
+        { name: 'ParentId', label: 'Parent', type: 'reference', nillable: true,
+          referenceTo: ['Account'] },
+      ],
+    } }, 'Account');
+    expect(schema.fields[0].required).toBe(true);
+    expect(schema.fields[1].referenceTo).toBe('Account');
+  });
+
+  it('parses installed packages and violations', () => {
+    expect(parsePackages({ result: [{
+      SubscriberPackageName: 'CPQ', SubscriberPackageNamespace: 'SBQQ',
+      SubscriberPackageVersionName: 'Winter 2026', Id: '033x',
+    }] })).toEqual([{ name: 'CPQ', namespace: 'SBQQ', version: 'Winter 2026', id: '033x' }]);
+    const violations = parseViolations({ violations: [{
+      rule: 'ApexCRUDViolation', engine: 'pmd', severity: 2, message: 'm',
+      locations: [{ file: 'A.cls', startLine: 7 }],
+    }] });
+    expect(violations[0]).toMatchObject({ rule: 'ApexCRUDViolation', file: 'A.cls', line: 7 });
+    expect(parseViolations(null)).toEqual([]);
+  });
+
+  it('builds CSV with quoting', () => {
+    expect(recordsToCsv([{ Id: '1', Name: 'Acme, Inc' }, { Id: '2', Name: 'Say "hi"' }]))
+      .toBe('Id,Name\n1,"Acme, Inc"\n2,"Say ""hi"""');
+    expect(recordsToCsv([])).toBe('');
   });
 });

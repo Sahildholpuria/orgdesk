@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import * as sf from './sf';
-import type { DeployRequest, LoginRequest, RetrieveRequest } from '../shared/types';
+import type { DeployRequest, LoginRequest, RetrieveRequest, SandboxLicenseType } from '../shared/types';
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -59,6 +59,30 @@ app.whenReady().then(() => {
     sf.retrieve(String(target), req));
   ipcMain.handle('orgs:rename-alias', (_e, username: string, oldAlias: string | undefined, newAlias: string) =>
     sf.renameAlias(String(username), oldAlias ? String(oldAlias) : undefined, String(newAlias)));
+  ipcMain.handle('schema:list-objects', (_e, target: string) => sf.listObjects(String(target)));
+  ipcMain.handle('schema:describe', (_e, target: string, objectName: string) =>
+    sf.describeObject(String(target), String(objectName)));
+  ipcMain.handle('orgs:users', (_e, target: string) => sf.listUsers(String(target)));
+  ipcMain.handle('orgs:jobs', (_e, target: string) => sf.listJobs(String(target)));
+  ipcMain.handle('orgs:packages', (_e, target: string) => sf.listPackages(String(target)));
+  ipcMain.handle('data:import-csv',
+    (_e, target: string, objectName: string, externalId: string, csvText: string) =>
+      sf.importCsv(String(target), String(objectName), String(externalId), String(csvText)));
+  ipcMain.handle('data:graphql', (_e, target: string, queryText: string) =>
+    sf.graphql(String(target), String(queryText)));
+  ipcMain.handle('sandboxes:list', (_e, target: string) => sf.listSandboxes(String(target)));
+  ipcMain.handle('sandboxes:create',
+    (_e, target: string, name: string, licenseType: SandboxLicenseType) =>
+      sf.createSandbox(String(target), String(name), licenseType));
+  ipcMain.handle('sandboxes:delete', (_e, sandboxTarget: string) =>
+    sf.deleteSandbox(String(sandboxTarget)));
+  ipcMain.handle('analyzer:run', (_e, projectDir: string, targetPath: string) =>
+    sf.runCodeAnalyzer(String(projectDir), String(targetPath)));
+  ipcMain.handle('analyzer:install', () => sf.installCodeAnalyzer());
+  ipcMain.handle('orgs:backup',
+    (_e, target: string, folder: string, objects: string[], includeMetadata: boolean) =>
+      sf.backup(String(target), String(folder),
+        Array.isArray(objects) ? objects.map(String) : [], Boolean(includeMetadata)));
   ipcMain.handle('dialog:choose-folder', async () => {
     const win = BrowserWindow.getFocusedWindow();
     const result = win

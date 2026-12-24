@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — 2026-12-24
+
+Nine new tabs, same Salesforce SLDS look:
+
+- **Schema** — searchable object list; click an object for its fields
+  (name, label, type, required, references)
+- **Users** — read-only user list with profile, role, active status and
+  last login, plus search and active/inactive filter
+- **Jobs** — scheduled jobs and recent async Apex jobs with status/errors
+- **Packages** — installed packages with namespace and version
+- **Import & Export** — export an object's fields to CSV; import a CSV
+  with Bulk API upsert on an external ID field (confirm first, extra
+  warning on production)
+- **GraphQL** — query editor with sample, pretty-printed JSON result;
+  mutations ask for confirmation
+- **Sandboxes** — list a production org's sandboxes, create one
+  (Developer / Developer Pro / Partial / Full), delete one with a
+  strong confirmation
+- **Code Analyzer** — scan a local project folder and see violations in
+  a table; one-click install of the Code Analyzer plugin if missing
+- **Backup** — one CSV per object (all fields, up to 2000 rows) into a
+  chosen folder, with optional metadata retrieve
+
 ## 0.3.4 — 2026-12-24
 
 - New **↻ Refresh org status** button in the sidebar: checks every

@@ -84,3 +84,104 @@ export const mockLogBody = `64.0 APEX_CODE,DEBUG;APEX_PROFILING,INFO;CALLOUT,INF
 10:15:00.3 (4000000)|CODE_UNIT_FINISHED|OrderService.create
 10:15:00.3 (5000000)|EXECUTION_FINISHED
 (Demo mode sample log)`;
+
+import type {
+  CodeAnalyzerResult, InstalledPackage, JobsResult, QueryResult as QR, SchemaObject,
+} from '../shared/types';
+
+export const mockObjects = [
+  'Account', 'Case', 'Contact', 'Lead', 'Opportunity', 'Order__c', 'Task', 'User',
+];
+
+export function mockDescribe(objectName: string): SchemaObject {
+  const base = [
+    { name: 'Id', label: 'Record ID', type: 'id', required: true },
+    { name: 'Name', label: `${objectName} Name`, type: 'string', required: true },
+    { name: 'OwnerId', label: 'Owner ID', type: 'reference', required: true, referenceTo: 'User' },
+    { name: 'CreatedDate', label: 'Created Date', type: 'datetime', required: false },
+    { name: 'LastModifiedDate', label: 'Last Modified Date', type: 'datetime', required: false },
+  ];
+  const extra: Record<string, SchemaObject['fields']> = {
+    Account: [
+      { name: 'Industry', label: 'Industry', type: 'picklist', required: false },
+      { name: 'AnnualRevenue', label: 'Annual Revenue', type: 'currency', required: false },
+      { name: 'ParentId', label: 'Parent Account', type: 'reference', required: false, referenceTo: 'Account' },
+    ],
+    Contact: [
+      { name: 'Email', label: 'Email', type: 'email', required: false },
+      { name: 'AccountId', label: 'Account', type: 'reference', required: false, referenceTo: 'Account' },
+    ],
+    Opportunity: [
+      { name: 'StageName', label: 'Stage', type: 'picklist', required: true },
+      { name: 'Amount', label: 'Amount', type: 'currency', required: false },
+      { name: 'CloseDate', label: 'Close Date', type: 'date', required: true },
+      { name: 'AccountId', label: 'Account', type: 'reference', required: false, referenceTo: 'Account' },
+    ],
+  };
+  return {
+    name: objectName, label: objectName,
+    fields: [...base, ...(extra[objectName] ?? [
+      { name: 'Description', label: 'Description', type: 'textarea', required: false },
+    ])],
+  };
+}
+
+export const mockUsers: QR = {
+  totalSize: 4,
+  records: [
+    { Id: '005000000000001', Name: 'Sahil Dholpuria', Username: 'admin@acme.example.uat', Email: 'sahil@acme.example', Profile: { Name: 'System Administrator' }, IsActive: true, LastLoginDate: '2026-12-24T09:12:00.000Z', UserRole: { Name: 'CEO' } },
+    { Id: '005000000000002', Name: 'Priya Sharma', Username: 'priya@acme.example.uat', Email: 'priya@acme.example', Profile: { Name: 'Sales User' }, IsActive: true, LastLoginDate: '2026-12-23T14:40:00.000Z', UserRole: { Name: 'Sales Manager' } },
+    { Id: '005000000000003', Name: 'Rahul Verma', Username: 'rahul@acme.example.uat', Email: 'rahul@acme.example', Profile: { Name: 'Support User' }, IsActive: true, LastLoginDate: '2026-12-20T08:05:00.000Z', UserRole: null },
+    { Id: '005000000000004', Name: 'Old Contractor', Username: 'contractor@acme.example.uat', Email: 'contractor@acme.example', Profile: { Name: 'Read Only' }, IsActive: false, LastLoginDate: '2026-06-01T10:00:00.000Z', UserRole: null },
+  ],
+};
+
+export const mockJobs: JobsResult = {
+  asyncJobs: [
+    { Id: '707000000000001', JobType: 'BatchApex', Status: 'Completed', ExtendedStatus: null, CreatedDate: '2026-12-24T06:00:00.000Z', CompletedDate: '2026-12-24T06:04:31.000Z', NumberOfErrors: 0 },
+    { Id: '707000000000002', JobType: 'Future', Status: 'Completed', ExtendedStatus: null, CreatedDate: '2026-12-24T05:30:00.000Z', CompletedDate: '2026-12-24T05:30:12.000Z', NumberOfErrors: 0 },
+    { Id: '707000000000003', JobType: 'Queueable', Status: 'Failed', ExtendedStatus: 'First error: UNABLE_TO_LOCK_ROW', CreatedDate: '2026-12-23T22:15:00.000Z', CompletedDate: '2026-12-23T22:15:40.000Z', NumberOfErrors: 1 },
+  ],
+  scheduledJobs: [
+    { Id: '08e000000000001', CronJobDetail: { Name: 'Nightly Account Sync' }, State: 'WAITING', NextFireTime: '2026-12-25T01:00:00.000Z', PreviousFireTime: '2026-12-24T01:00:00.000Z' },
+    { Id: '08e000000000002', CronJobDetail: { Name: 'Weekly Report Email' }, State: 'WAITING', NextFireTime: '2026-12-29T07:00:00.000Z', PreviousFireTime: '2026-12-22T07:00:00.000Z' },
+  ],
+};
+
+export const mockPackages: InstalledPackage[] = [
+  { name: 'Salesforce CPQ', namespace: 'SBQQ', version: 'Winter 2026', id: '033000000000001' },
+  { name: 'DocuSign Apps Launcher', namespace: 'dsfs', version: '7.4', id: '033000000000002' },
+  { name: 'OrgDesk Helper', namespace: 'orgdesk', version: '1.2', id: '033000000000003' },
+];
+
+export const mockSandboxes: QR = {
+  totalSize: 2,
+  records: [
+    { Id: '0GR000000000001', SandboxName: 'UAT', LicenseType: 'Partial', Status: 'Completed', CreatedDate: '2026-11-02T10:00:00.000Z' },
+    { Id: '0GR000000000002', SandboxName: 'QADev', LicenseType: 'Developer', Status: 'Completed', CreatedDate: '2026-12-01T10:00:00.000Z' },
+  ],
+};
+
+export const mockGraphql = {
+  data: {
+    uiapi: {
+      query: {
+        Account: {
+          edges: [
+            { node: { Id: '001000000000001', Name: { value: 'Acme Corporation' } } },
+            { node: { Id: '001000000000002', Name: { value: 'Globex' } } },
+          ],
+        },
+      },
+    },
+  },
+};
+
+export const mockCodeAnalyzer: CodeAnalyzerResult = {
+  summary: 'Demo scan: 3 violation(s) found.',
+  violations: [
+    { rule: 'ApexCRUDViolation', engine: 'pmd', severity: 2, message: 'Validate CRUD permission before SOQL/DML operation', file: 'force-app/main/default/classes/AccountService.cls', line: 42 },
+    { rule: 'AvoidGlobalModifier', engine: 'pmd', severity: 3, message: 'Avoid using global modifier', file: 'force-app/main/default/classes/LegacyApi.cls', line: 8 },
+    { rule: '@salesforce-ux/slds/no-hardcoded-values-slds2', engine: 'eslint', severity: 3, message: 'Hardcoded color value; use an SLDS styling hook', file: 'force-app/main/default/lwc/accountCard/accountCard.css', line: 5 },
+  ],
+};

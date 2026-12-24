@@ -98,6 +98,36 @@ export interface RetrieveRequest {
   metadata?: string;
 }
 
+export interface SchemaField {
+  name: string; label?: string; type?: string; required: boolean;
+  referenceTo?: string; custom?: boolean;
+}
+export interface SchemaObject {
+  name: string; label?: string; fields: SchemaField[];
+}
+export interface InstalledPackage {
+  name: string; namespace?: string; version?: string; id?: string;
+}
+export interface JobsResult {
+  asyncJobs: Record<string, unknown>[];
+  scheduledJobs: Record<string, unknown>[];
+}
+export type SandboxLicenseType = 'Developer' | 'Developer_Pro' | 'Partial' | 'Full';
+export interface CodeViolation {
+  rule?: string; engine?: string; severity?: string | number;
+  message?: string; file?: string; line?: string | number;
+}
+export interface CodeAnalyzerResult {
+  violations: CodeViolation[];
+  summary: string;
+  pluginMissing?: boolean;
+}
+export interface BackupResult {
+  files: string[];
+  metadataRetrieved: boolean;
+  errors: string[];
+}
+
 export interface OrgDeskApi {
   cliStatus(): Promise<CliStatus>;
   listOrgs(): Promise<ActionResult<Org[]>>;
@@ -119,6 +149,23 @@ export interface OrgDeskApi {
   retrieve(target: string, req: RetrieveRequest): Promise<ActionResult<Record<string, unknown>>>;
   renameAlias(username: string, oldAlias: string | undefined, newAlias: string): Promise<ActionResult<Org[]>>;
   chooseFolder(): Promise<string | null>;
+  listObjects(target: string): Promise<ActionResult<string[]>>;
+  describeObject(target: string, objectName: string): Promise<ActionResult<SchemaObject>>;
+  listUsers(target: string): Promise<ActionResult<QueryResult>>;
+  listJobs(target: string): Promise<ActionResult<JobsResult>>;
+  listPackages(target: string): Promise<ActionResult<InstalledPackage[]>>;
+  importCsv(target: string, objectName: string, externalId: string, csvText: string):
+    Promise<ActionResult<Record<string, unknown>>>;
+  graphql(target: string, queryText: string): Promise<ActionResult<Record<string, unknown>>>;
+  listSandboxes(target: string): Promise<ActionResult<QueryResult>>;
+  createSandbox(target: string, name: string, licenseType: SandboxLicenseType):
+    Promise<ActionResult<Record<string, unknown>>>;
+  deleteSandbox(sandboxTarget: string): Promise<ActionResult<Record<string, unknown>>>;
+  runCodeAnalyzer(projectDir: string, targetPath: string):
+    Promise<ActionResult<CodeAnalyzerResult>>;
+  installCodeAnalyzer(): Promise<ActionResult<Record<string, unknown>>>;
+  backup(target: string, folder: string, objects: string[], includeMetadata: boolean):
+    Promise<ActionResult<BackupResult>>;
 }
 
 declare global {

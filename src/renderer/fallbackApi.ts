@@ -1,4 +1,8 @@
-import { mockLimits, mockLogBody, mockLogs, mockOrgs, mockQuery, mockTestResult } from '../main/mock';
+import {
+  mockCodeAnalyzer, mockDescribe, mockGraphql, mockJobs, mockLimits, mockLogBody,
+  mockLogs, mockObjects, mockOrgs, mockPackages, mockQuery, mockSandboxes,
+  mockTestResult, mockUsers,
+} from '../main/mock';
 import type { ActionResult, LoginRequest, Org, OrgDeskApi } from '../shared/types';
 
 /**
@@ -79,4 +83,30 @@ export const fallbackApi: OrgDeskApi = {
     return result(structuredClone(state), `sf alias set ${newAlias}=${username}`);
   },
   chooseFolder: async () => '/demo/salesforce-project',
+  listObjects: async (target) => result([...mockObjects], `sf sobject list --target-org ${target}`),
+  describeObject: async (target, objectName) =>
+    result(mockDescribe(objectName), `sf sobject describe --sobject ${objectName} --target-org ${target}`),
+  listUsers: async (target) => result(structuredClone(mockUsers), `sf data query --target-org ${target} (User)`),
+  listJobs: async (target) => result(structuredClone(mockJobs), `sf data query --target-org ${target} (Jobs)`),
+  listPackages: async (target) =>
+    result(structuredClone(mockPackages), `sf package installed list --target-org ${target}`),
+  importCsv: async (target, objectName, externalId, csvText) => result(
+    { status: 'Succeeded (demo)', numberRecordsProcessed: Math.max(0, csvText.trim().split(/\r?\n/).length - 1), numberRecordsFailed: 0 },
+    `sf data upsert bulk --sobject ${objectName} --external-id ${externalId} --target-org ${target}`),
+  graphql: async (target) => result(structuredClone(mockGraphql), `sf api request graphql --target-org ${target}`),
+  listSandboxes: async (target) =>
+    result(structuredClone(mockSandboxes), `sf data query --use-tooling-api --target-org ${target} (SandboxInfo)`),
+  createSandbox: async (target, name, licenseType) => result(
+    { status: 'Started (demo)', sandboxName: name, licenseType },
+    `sf org create sandbox --name ${name} --license-type ${licenseType} --target-org ${target}`),
+  deleteSandbox: async (sandboxTarget) => result(
+    { status: 'Deleted (demo)', sandbox: sandboxTarget },
+    `sf org delete sandbox --target-org ${sandboxTarget}`),
+  runCodeAnalyzer: async (_projectDir, targetPath) =>
+    result(structuredClone(mockCodeAnalyzer), `sf code-analyzer run --target ${targetPath}`),
+  installCodeAnalyzer: async () =>
+    result({ status: 'Installed (demo)' }, 'sf plugins install @salesforce/plugin-code-analyzer'),
+  backup: async (target, folder, objects, includeMetadata) => result(
+    { files: objects.map((o) => `${folder}/${o}.csv`), metadataRetrieved: includeMetadata, errors: [] },
+    `sf data query --target-org ${target} (backup)`),
 };
