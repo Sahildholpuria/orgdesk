@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.4 — 2026-12-24
+
+- Custom Mac popup menus replace every native dropdown (test level,
+  sandbox license, scratch Dev Hub/edition, users filter, export
+  format, copy target/mode, logging user/duration, backup schedule,
+  recent/saved queries): chevron popup button, translucent glass
+  menu, checkmark on the current value, accent highlight, full
+  keyboard support (arrows/Home/End/Enter/Esc, type-ahead),
+  opens upward near the window bottom, listbox/option ARIA roles
+- Liquid Glass touch (macOS Tahoe language, HIG-tasteful): glass
+  material on the floating/navigation layer only — toolbar, sidebar,
+  segmented tab capsule, dialogs, command palette, alerts, context
+  and popup menus get backdrop blur+saturate, specular top-edge
+  highlight and layered soft shadows; capsule search/primary
+  buttons with inner glow; ambient colour behind the glass;
+  content cards stay solid for readability; Dark Mode glass
+  variants; Reduce Transparency falls back to solid surfaces
+- Navigation UX: favourite orgs (star toggle, Favourites section,
+  persisted), Recent orgs section, ⌘[ / ⌘] org back/forward
+  history, each org remembers its last tab, tab bar arrow-key
+  navigation with roving tabindex, scroll position preserved
+  per tab, button press + menu pop + tab fade micro-interactions
+  (all Reduce Motion safe)
+
 ## 0.5.3 — 2026-12-24
 
 - Org detail page properly responsive: Instance / Org ID / Edition /

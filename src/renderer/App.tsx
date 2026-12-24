@@ -64,6 +64,8 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   fileText: <><path d="M7 3.5h7L19 8v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 7 3.5Z"/><path d="M14 3.5V8h5M8.5 13h7M8.5 16.5h7"/></>,
   briefcase: <><rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3.5 13h17"/></>,
   database: <><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></>,
+  chevrons: <path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>,
+  star: <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8Z"/>,
   users: <><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.6-3.2 2.9-5 6-5s5.4 1.8 6 5M16 5.6a3.5 3.5 0 0 1 0 5.9M17.8 15.3c1.7.7 2.8 2.3 3.2 4.7"/></>,
 };
 function Icon({ name, size = 16 }: { name: string; size?: number }) {
@@ -163,6 +165,140 @@ function Toggle({ label, checked, onChange, disabled }: {
         <span className="switch-knob" aria-hidden />
       </button>
     </label>
+  );
+}
+
+
+/* Mac popup menu (NSPopUpButton style): replaces native <select>,
+   whose menu cannot be styled and clashes with the app. Glass menu,
+   checkmark on the current value, full keyboard support. */
+type PopupOption = { value: string; label: string; disabled?: boolean };
+function PopupMenu({ id, ariaLabel, value, options, onChange, placeholder,
+  className, disabled }: {
+  id?: string; ariaLabel: string; value: string; options: PopupOption[];
+  onChange: (value: string) => void; placeholder?: string;
+  className?: string; disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const typeRef = useRef<{ buf: string; at: number }>({ buf: '', at: 0 });
+  const selected = options.find((o) => o.value === value);
+  const label = selected?.label ?? placeholder ?? 'Select…';
+  const listId = `${id ?? ariaLabel.replace(/\W+/g, '-').toLowerCase()}-listbox`;
+
+  const openMenu = useCallback((fromEnd = false) => {
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const need = Math.min(320, options.length * 30 + 12);
+      setUp(window.innerHeight - rect.bottom < need && rect.top > need);
+    }
+    const idx = options.findIndex((o) => o.value === value && !o.disabled);
+    setHighlight(idx >= 0 ? idx
+      : fromEnd ? options.length - 1
+      : Math.max(0, options.findIndex((o) => !o.disabled)));
+    setOpen(true);
+  }, [options, value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [open]);
+
+  const choose = (o: PopupOption) => {
+    if (o.disabled) return;
+    setOpen(false);
+    btnRef.current?.focus();
+    if (o.value !== value) onChange(o.value);
+  };
+  const move = (dir: 1 | -1) => {
+    setHighlight((h) => {
+      let next = h;
+      for (let i = 0; i < options.length; i++) {
+        next = (next + dir + options.length) % options.length;
+        if (!options[next].disabled) break;
+      }
+      return next;
+    });
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+        e.preventDefault(); openMenu(e.key === 'ArrowUp');
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      setOpen(false); btnRef.current?.focus();
+    } else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Home') { e.preventDefault(); setHighlight(0); }
+    else if (e.key === 'End') {
+      e.preventDefault(); setHighlight(options.length - 1);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (options[highlight]) choose(options[highlight]);
+    } else if (e.key === 'Tab') setOpen(false);
+    else if (e.key.length === 1) {
+      const now = Date.now();
+      const buf = now - typeRef.current.at < 700
+        ? typeRef.current.buf + e.key.toLowerCase() : e.key.toLowerCase();
+      typeRef.current = { buf, at: now };
+      const idx = options.findIndex((o) => !o.disabled
+        && o.label.toLowerCase().startsWith(buf));
+      if (idx >= 0) setHighlight(idx);
+    }
+  };
+  return (
+    <div className={`popup-wrap${className ? ` ${className}` : ''}`}
+      ref={wrapRef} onKeyDown={onKey}>
+      <button type="button" id={id} ref={btnRef} disabled={disabled}
+        className="popup-button" aria-label={ariaLabel}
+        aria-haspopup="listbox" aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && options[highlight]
+          ? `${listId}-${highlight}` : undefined}
+        title={label}
+        onClick={() => (open ? setOpen(false) : openMenu())}>
+        <span className={`popup-label${selected ? '' : ' placeholder'}`}>
+          {label}
+        </span>
+        <span className="popup-chevrons" aria-hidden>
+          <Icon name="chevrons" size={13} />
+        </span>
+      </button>
+      {open && (
+        <div className={`popup-menu${up ? ' up' : ''}`} id={listId}
+          role="listbox" aria-label={ariaLabel}>
+          {options.length === 0 && (
+            <div className="popup-empty">No items</div>
+          )}
+          {options.map((o, i) => (
+            <div key={`${o.value}-${i}`} id={`${listId}-${i}`} role="option"
+              aria-selected={o.value === value}
+              aria-disabled={o.disabled || undefined}
+              className={'popup-item'
+                + (i === highlight ? ' highlighted' : '')
+                + (o.disabled ? ' disabled' : '')}
+              title={o.label}
+              onMouseEnter={() => { if (!o.disabled) setHighlight(i); }}
+              onMouseDown={(e) => { e.preventDefault(); choose(o); }}>
+              <span className="popup-check" aria-hidden>
+                {o.value === value && <Icon name="check" size={13} />}
+              </span>
+              <span className="popup-item-label">{o.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -272,6 +408,23 @@ export default function App() {
     () => localStorage.getItem('orgdesk-sidebar-collapsed') === '1');
   const [orgMenu, setOrgMenu] = useState<
     { x: number; y: number; org: Org } | null>(null);
+  const [favourites, setFavourites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('orgdesk-favourite-orgs') ?? '[]'); }
+    catch { return []; }
+  });
+  const [recentOrgs, setRecentOrgs] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('orgdesk-recent-orgs') ?? '[]'); }
+    catch { return []; }
+  });
+  const orgHistoryRef = useRef<{ stack: string[]; index: number }>(
+    { stack: [], index: -1 });
+  const navigatingRef = useRef(false);
+  const tabByOrgRef = useRef<Record<string, Tab>>((() => {
+    try { return JSON.parse(localStorage.getItem('orgdesk-tab-by-org') ?? '{}'); }
+    catch { return {}; }
+  })());
+  const scrollByTabRef = useRef<Record<string, number>>({});
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     localStorage.setItem('orgdesk-sidebar-collapsed', sidebarCollapsed ? '1' : '0');
   }, [sidebarCollapsed]);
@@ -346,6 +499,17 @@ export default function App() {
       if (key === 'b' || (key === 's' && e.ctrlKey && e.metaKey)) {
         e.preventDefault(); setSidebarCollapsed((v) => !v); return;
       }
+      if (key === '[' || key === ']') {
+        e.preventDefault();
+        const h = orgHistoryRef.current;
+        const next = h.index + (key === '[' ? -1 : 1);
+        if (next >= 0 && next < h.stack.length) {
+          h.index = next;
+          navigatingRef.current = true;
+          setSelected(h.stack[next]);
+        }
+        return;
+      }
       const n = e.key === '0' ? 10 : parseInt(e.key, 10);
       if (n >= 1 && n <= 10 && visibleTabs[n - 1]) {
         e.preventDefault(); setTab(visibleTabs[n - 1][0]);
@@ -372,6 +536,45 @@ export default function App() {
     }
   }), []);
   useEffect(() => { setDetails(null); }, [org?.target]);
+  useEffect(() => {
+    localStorage.setItem('orgdesk-favourite-orgs', JSON.stringify(favourites));
+  }, [favourites]);
+  // Org switching: remember recent orgs, back/forward history (⌘[ / ⌘]),
+  // and the tab each org was last on.
+  const orgTarget = org?.target;
+  const prevOrgRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!orgTarget || prevOrgRef.current === orgTarget) return;
+    prevOrgRef.current = orgTarget;
+    setRecentOrgs((prev) => {
+      const next = [orgTarget, ...prev.filter((t) => t !== orgTarget)].slice(0, 3);
+      localStorage.setItem('orgdesk-recent-orgs', JSON.stringify(next));
+      return next;
+    });
+    if (!navigatingRef.current) {
+      const h = orgHistoryRef.current;
+      h.stack = [...h.stack.slice(0, h.index + 1), orgTarget].slice(-30);
+      h.index = h.stack.length - 1;
+    }
+    navigatingRef.current = false;
+    const savedTab = tabByOrgRef.current[orgTarget];
+    if (savedTab && TABS.some(([t]) => t === savedTab)) setTab(savedTab);
+  }, [orgTarget]);
+  useEffect(() => {
+    if (!orgTarget) return;
+    tabByOrgRef.current[orgTarget] = tab;
+    localStorage.setItem('orgdesk-tab-by-org',
+      JSON.stringify(tabByOrgRef.current));
+  }, [tab, orgTarget]);
+  // Preserve scroll position per tab (main is the scroller).
+  const prevTabRef = useRef<Tab>(tab);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    scrollByTabRef.current[prevTabRef.current] = main.scrollTop;
+    prevTabRef.current = tab;
+    main.scrollTop = scrollByTabRef.current[tab] ?? 0;
+  }, [tab]);
   // Toasts vanish on their own: success after 2s, errors after 6s.
   useEffect(() => {
     if (!notice) return;
@@ -457,21 +660,45 @@ export default function App() {
         </div>
 
         <nav className="org-list" aria-label="Authenticated orgs">
-          {ORG_SECTIONS.map((section) => {
-            const inSection = filtered.filter(section.match);
-            if (inSection.length === 0) return null;
-            return (
+          {(() => {
+            const favOrgs = filtered.filter((o) => favourites.includes(o.username));
+            const recentList = recentOrgs
+              .map((t) => filtered.find((o) => o.target === t))
+              .filter((o): o is Org => !!o
+                && !favourites.includes(o.username));
+            const sections = [
+              ...(favOrgs.length
+                ? [{ kind: 'favourites', title: 'Favourites', orgs: favOrgs }]
+                : []),
+              ...(recentList.length > 1
+                ? [{ kind: 'recent', title: 'Recent', orgs: recentList }]
+                : []),
+              ...ORG_SECTIONS.map((section) => ({
+                kind: section.kind as string, title: section.title,
+                orgs: filtered.filter(section.match),
+              })),
+            ].filter((section) => section.orgs.length > 0);
+            return sections.map((section) => (
               <div key={section.kind} className="org-section">
                 <div className="org-section-title">
                   <span>{section.title}</span>
-                  <span className="count">{inSection.length}</span>
+                  <span className="count">{section.orgs.length}</span>
                 </div>
-                {inSection.map((o) => (
-                  <button
+                {section.orgs.map((o) => {
+                  const isFav = favourites.includes(o.username);
+                  return (
+                  <div
                     key={`${section.kind}-${o.username}`}
+                    role="button" tabIndex={0}
+                    aria-current={org?.username === o.username || undefined}
                     className={`org-item ${org?.username === o.username ? 'active' : ''}`}
                     title={`${o.alias ?? o.username} — ${o.username}`}
                     onClick={() => setSelected(o.target)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault(); setSelected(o.target);
+                      }
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       setSelected(o.target);
@@ -493,11 +720,27 @@ export default function App() {
                           : ''}
                       </small>
                     </span>
-                  </button>
-                ))}
+                    <button type="button"
+                      className={`fav-btn${isFav ? ' active' : ''}`}
+                      aria-pressed={isFav}
+                      aria-label={isFav
+                        ? `Remove ${o.alias ?? o.username} from favourites`
+                        : `Add ${o.alias ?? o.username} to favourites`}
+                      title={isFav ? 'Remove from favourites' : 'Add to favourites'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFavourites((prev) => isFav
+                          ? prev.filter((u) => u !== o.username)
+                          : [...prev, o.username]);
+                      }}>
+                      <Icon name="star" size={14} />
+                    </button>
+                  </div>
+                  );
+                })}
               </div>
-            );
-          })}
+            ));
+          })()}
           {filtered.length === 0 && (
             <EmptyState compact icon="cloud" title="No orgs yet"
               text="Press “Add org” and sign in through your browser — no terminal needed." />
@@ -526,7 +769,7 @@ export default function App() {
         </footer>
       </aside>
 
-      <main className="main">
+      <main className="main" ref={mainRef}>
         <div className="utility-toolbar" role="toolbar" aria-label="App tools">
           <button className="sidebar-toggle" aria-pressed={sidebarCollapsed}
             title={sidebarCollapsed
@@ -704,15 +947,32 @@ export default function App() {
               </div>
             </header>
 
-            <div className="tabs" role="tablist">
+            <div className="tabs" role="tablist" aria-label="Org sections"
+              onKeyDown={(e) => {
+                if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key))
+                  return;
+                e.preventDefault();
+                const idx = visibleTabs.findIndex(([t]) => t === tab);
+                const next = e.key === 'Home' ? 0
+                  : e.key === 'End' ? visibleTabs.length - 1
+                  : (idx + (e.key === 'ArrowRight' ? 1 : -1)
+                    + visibleTabs.length) % visibleTabs.length;
+                setTab(visibleTabs[next][0]);
+                requestAnimationFrame(() => {
+                  document.querySelector<HTMLElement>('.tabs button.active')
+                    ?.focus();
+                });
+              }}>
               {visibleTabs.map(([t, label]) => (
                 <button key={t} role="tab" aria-selected={tab === t}
+                  tabIndex={tab === t ? 0 : -1}
                   className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
                   {label}
                 </button>
               ))}
             </div>
 
+            <div key={`${org.target}-${tab}`} className="tab-panel">
             {tab === 'overview' && (
               <section className="card">
                 <dl className="facts">
@@ -778,6 +1038,7 @@ export default function App() {
             {tab === 'tests' && <TestsPanel org={org} act={act} />}
             {tab === 'logs' && <LogsPanel org={org} act={act} />}
             {tab === 'deploy' && <DeployPanel org={org} act={act} />}
+            </div>
           </>
         )}
 
@@ -1077,13 +1338,12 @@ function SoqlPanel({ org, act }: { org: Org; act: Act }) {
           {running ? <Spinner label="Running…" /> : 'Run query'}
         </button>
         <Toggle label="Tooling API" checked={tooling} onChange={setTooling} />
-        <select aria-label="Recent queries" value=""
-          onChange={(e) => { if (e.target.value) setSoql(e.target.value); }}>
-          <option value="">Recent queries…</option>
-          {recent.map((q) => (
-            <option key={q} value={q}>{q.length > 60 ? `${q.slice(0, 60)}…` : q}</option>
-          ))}
-        </select>
+        <PopupMenu ariaLabel="Recent queries" value=""
+          placeholder="Recent queries…"
+          options={recent.map((q) => ({
+            value: q, label: q.length > 60 ? `${q.slice(0, 60)}…` : q,
+          }))}
+          onChange={(v) => { if (v) setSoql(v); }} />
         {result && <span className="muted">{result.totalSize} record(s)</span>}
       </div>
       <SavedBar storageKey="orgdesk-saved-soql" current={soql}
@@ -1491,21 +1751,24 @@ function LogsPanel({ org, act }: { org: Org; act: Act }) {
       <div className="subpanel">
         <h3>Turn on logging</h3>
         <div className="row">
-          <select aria-label="User to trace" value={traceUserId === 'current' ? 'current' : 'other'}
-            onChange={(e) => setTraceUserId(e.target.value === 'current' ? 'current' : '')}>
-            <option value="current">Current user (me)</option>
-            <option value="other">Another user (enter Id)</option>
-          </select>
+          <PopupMenu ariaLabel="User to trace"
+            value={traceUserId === 'current' ? 'current' : 'other'}
+            options={[
+              { value: 'current', label: 'Current user (me)' },
+              { value: 'other', label: 'Another user (enter Id)' },
+            ]}
+            onChange={(v) => setTraceUserId(v === 'current' ? 'current' : '')} />
           {traceUserId !== 'current' && (
             <input placeholder="User Id (005…)" value={traceUserId}
               onChange={(e) => setTraceUserId(e.target.value)} aria-label="User Id" />
           )}
-          <select aria-label="Logging duration" value={traceMinutes}
-            onChange={(e) => setTraceMinutes(Number(e.target.value))}>
-            <option value={30}>30 minutes</option>
-            <option value={120}>2 hours</option>
-            <option value={1440}>24 hours</option>
-          </select>
+          <PopupMenu ariaLabel="Logging duration" value={String(traceMinutes)}
+            options={[
+              { value: '30', label: '30 minutes' },
+              { value: '120', label: '2 hours' },
+              { value: '1440', label: '24 hours' },
+            ]}
+            onChange={(v) => setTraceMinutes(Number(v))} />
           <button className="primary" disabled={running || !traceUserId.trim()}
             onClick={async () => {
               setRunning(true);
@@ -1619,13 +1882,11 @@ function DeployPanel({ org, act }: { org: Org; act: Act }) {
       <input id="metadata" placeholder="ApexClass:MyClass,CustomObject:Account"
         value={metadata} onChange={(e) => setMetadata(e.target.value)} />
       <label htmlFor="test-level">Test level for deploy</label>
-      <select id="test-level" value={testLevel}
-        onChange={(e) => setTestLevel(e.target.value as TestLevel)}>
-        <option value="NoTestRun">NoTestRun</option>
-        <option value="RunLocalTests">RunLocalTests</option>
-        <option value="RunAllTestsInOrg">RunAllTestsInOrg</option>
-        <option value="RunSpecifiedTests">RunSpecifiedTests</option>
-      </select>
+      <PopupMenu id="test-level" ariaLabel="Test level for deploy"
+        value={testLevel} className="popup-field"
+        options={['NoTestRun', 'RunLocalTests', 'RunAllTestsInOrg',
+          'RunSpecifiedTests'].map((v) => ({ value: v, label: v }))}
+        onChange={(v) => setTestLevel(v as TestLevel)} />
       <div className="row">
         <button disabled={running !== null || !projectDir.trim()}
           onClick={() => void run('validate')}>
@@ -2005,12 +2266,13 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
       <div className="row">
         <input placeholder="Search name, username, profile…" value={search}
           onChange={(e) => setSearch(e.target.value)} aria-label="Search users" />
-        <select value={filter} aria-label="Active filter"
-          onChange={(e) => setFilter(e.target.value as typeof filter)}>
-          <option value="all">All users</option>
-          <option value="active">Active only</option>
-          <option value="inactive">Inactive only</option>
-        </select>
+        <PopupMenu value={filter} ariaLabel="Active filter"
+          options={[
+            { value: 'all', label: 'All users' },
+            { value: 'active', label: 'Active only' },
+            { value: 'inactive', label: 'Inactive only' },
+          ]}
+          onChange={(v) => setFilter(v as typeof filter)} />
       </div>
       {running && !result && <Skeleton rows={6} label="Loading users" />}
       {result && records.length === 0 && (
@@ -2409,12 +2671,13 @@ function ImportExportPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act
       <input id="export-fields" value={exportFields}
         onChange={(e) => setExportFields(e.target.value)} />
       <div className="row">
-        <select aria-label="Export format" value={exportFormat}
-          onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}>
-          <option value="csv">CSV</option>
-          <option value="xlsx">Excel (.xlsx)</option>
-          <option value="json">JSON</option>
-        </select>
+        <PopupMenu ariaLabel="Export format" value={exportFormat}
+          options={[
+            { value: 'csv', label: 'CSV' },
+            { value: 'xlsx', label: 'Excel (.xlsx)' },
+            { value: 'json', label: 'JSON' },
+          ]}
+          onChange={(v) => setExportFormat(v as typeof exportFormat)} />
         <button className="primary" disabled={running !== null}
           onClick={() => void doExport()}>
           {running === 'export' ? <Spinner label="Exporting…" /> : 'Export'}
@@ -2484,15 +2747,13 @@ function CopyRecordsSection({ org, orgs, act }: {
         between unrelated orgs.
       </p>
       <label htmlFor="copy-target">Target org</label>
-      <select id="copy-target" value={target}
-        onChange={(e) => { setTarget(e.target.value); setCheck(null); }}>
-        <option value="">Pick a target org…</option>
-        {orgs.filter((o) => o.target !== org.target).map((o) => (
-          <option key={o.username} value={o.target}>
-            {o.target} ({o.kind})
-          </option>
-        ))}
-      </select>
+      <PopupMenu id="copy-target" ariaLabel="Target org" value={target}
+        className="popup-field"
+        options={[{ value: '', label: 'Pick a target org…' },
+          ...orgs.filter((o) => o.target !== org.target).map((o) => ({
+            value: o.target, label: `${o.target} (${o.kind})`,
+          }))]}
+        onChange={(v) => { setTarget(v); setCheck(null); }} />
       <label htmlFor="copy-object">Object</label>
       <input id="copy-object" value={objectName}
         onChange={(e) => { setObjectName(e.target.value); setCheck(null); }} />
@@ -2505,11 +2766,12 @@ function CopyRecordsSection({ org, orgs, act }: {
             style={{ width: 90 }} aria-label="Copy limit"
             onChange={(e) => setLimit(Number(e.target.value))} />
         </label>
-        <select aria-label="Copy mode" value={mode}
-          onChange={(e) => setMode(e.target.value as typeof mode)}>
-          <option value="insert">Insert new records</option>
-          <option value="upsert-id">Upsert on Id (sandbox copy)</option>
-        </select>
+        <PopupMenu ariaLabel="Copy mode" value={mode}
+          options={[
+            { value: 'insert', label: 'Insert new records' },
+            { value: 'upsert-id', label: 'Upsert on Id (sandbox copy)' },
+          ]}
+          onChange={(v) => setMode(v as typeof mode)} />
         <button disabled={running !== null || !target}
           onClick={async () => {
             setRunning('check');
@@ -2641,13 +2903,15 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
         <input id="sandbox-source" placeholder="Source sandbox name, e.g. UAT"
           value={sourceName} onChange={(e) => setSourceName(e.target.value)} />
         <label htmlFor="sandbox-license">License type</label>
-        <select id="sandbox-license" value={licenseType}
-          onChange={(e) => setLicenseType(e.target.value as SandboxLicenseType)}>
-          <option value="Developer">Developer</option>
-          <option value="Developer_Pro">Developer Pro</option>
-          <option value="Partial">Partial</option>
-          <option value="Full">Full</option>
-        </select>
+        <PopupMenu id="sandbox-license" ariaLabel="License type"
+          value={licenseType} className="popup-field"
+          options={[
+            { value: 'Developer', label: 'Developer' },
+            { value: 'Developer_Pro', label: 'Developer Pro' },
+            { value: 'Partial', label: 'Partial' },
+            { value: 'Full', label: 'Full' },
+          ]}
+          onChange={(v) => setLicenseType(v as SandboxLicenseType)} />
         <div className="row">
           <button className="primary" disabled={running !== null || !name.trim()}
             onClick={async () => {
@@ -2710,13 +2974,12 @@ function SandboxesPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act })
         <div className="row">
           <input id="sandbox-delete" placeholder="e.g. QA-Dev" value={deleteTarget}
             onChange={(e) => setDeleteTarget(e.target.value)} />
-          <select aria-label="Pick a sandbox org" value=""
-            onChange={(e) => setDeleteTarget(e.target.value)}>
-            <option value="">Pick from org list…</option>
-            {orgs.filter((o) => o.isSandbox).map((o) => (
-              <option key={o.username} value={o.target}>{o.target}</option>
-            ))}
-          </select>
+          <PopupMenu ariaLabel="Pick a sandbox org" value=""
+            placeholder="Pick from org list…"
+            options={orgs.filter((o) => o.isSandbox).map((o) => ({
+              value: o.target, label: o.target,
+            }))}
+            onChange={setDeleteTarget} />
         </div>
         <div className="row">
           <button className="danger" disabled={running !== null || !deleteTarget.trim()}
@@ -2920,12 +3183,14 @@ function BackupPanel({ org, act }: { org: Org; act: Act }) {
       </div>
       <div className="row">
         <label>Scheduled full backup{' '}
-          <select aria-label="Backup schedule frequency" value={schedule.freq}
-            onChange={(e) => setSchedule({ ...schedule, freq: e.target.value })}>
-            <option value="off">Off</option>
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-          </select>
+          <PopupMenu ariaLabel="Backup schedule frequency"
+            value={schedule.freq}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'daily', label: 'Daily' },
+              { value: 'weekly', label: 'Weekly' },
+            ]}
+            onChange={(v) => setSchedule({ ...schedule, freq: v })} />
         </label>
         <input type="time" value={schedule.time} aria-label="Backup time"
           style={{ width: 120 }}
@@ -3218,14 +3483,13 @@ function SavedBar({ storageKey, current, onLoad, label }: {
   const [name, setName] = useState('');
   return (
     <div className="row">
-      <select aria-label={`Saved ${label}`} value=""
-        onChange={(e) => {
-          const item = items.find((i) => i.name === e.target.value);
+      <PopupMenu ariaLabel={`Saved ${label}`} value=""
+        placeholder={`Saved ${label}…`}
+        options={items.map((i) => ({ value: i.name, label: i.name }))}
+        onChange={(v) => {
+          const item = items.find((i) => i.name === v);
           if (item) onLoad(item.text);
-        }}>
-        <option value="">Saved {label}…</option>
-        {items.map((i) => <option key={i.name} value={i.name}>{i.name}</option>)}
-      </select>
+        }} />
       <input placeholder={`Name to save this ${label}`} value={name}
         onChange={(e) => setName(e.target.value)} aria-label="Saved item name" />
       <button disabled={!name.trim() || !current.trim()} onClick={() => {
@@ -3265,24 +3529,25 @@ function ScratchDialog({ orgs, selected, onClose, onDone, record }: {
           delete it early to free the slot.
         </p>
         <label htmlFor="scratch-devhub">Dev Hub</label>
-        <select id="scratch-devhub" value={devHub}
-          onChange={(e) => setDevHub(e.target.value)}>
-          <option value="">Pick a Dev Hub…</option>
-          {orgs.map((o) => (
-            <option key={o.username} value={o.target}>
-              {o.target}{o.isDevHub || o.isDefaultDevHub ? ' (Dev Hub)' : ''}
-            </option>
-          ))}
-        </select>
+        <PopupMenu id="scratch-devhub" ariaLabel="Dev Hub" value={devHub}
+          className="popup-field"
+          options={[{ value: '', label: 'Pick a Dev Hub…' },
+            ...orgs.map((o) => ({
+              value: o.target,
+              label: `${o.target}${o.isDevHub || o.isDefaultDevHub ? ' (Dev Hub)' : ''}`,
+            }))]}
+          onChange={setDevHub} />
         <label htmlFor="scratch-alias">Alias</label>
         <input id="scratch-alias" placeholder="feature-login" value={alias}
           onChange={(e) => setAlias(e.target.value)} />
         <label htmlFor="scratch-edition">Edition</label>
-        <select id="scratch-edition" value={edition}
-          onChange={(e) => setEdition(e.target.value as ScratchEdition)}>
-          <option value="developer">Developer</option>
-          <option value="enterprise">Enterprise</option>
-        </select>
+        <PopupMenu id="scratch-edition" ariaLabel="Edition" value={edition}
+          className="popup-field"
+          options={[
+            { value: 'developer', label: 'Developer' },
+            { value: 'enterprise', label: 'Enterprise' },
+          ]}
+          onChange={(v) => setEdition(v as ScratchEdition)} />
         <label htmlFor="scratch-days">Duration (days, 1–30)</label>
         <input id="scratch-days" type="number" min={1} max={30} value={days}
           onChange={(e) => setDays(Number(e.target.value))} />
