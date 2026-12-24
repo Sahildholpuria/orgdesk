@@ -101,6 +101,7 @@ export interface RetrieveRequest {
 export interface OrgDeskApi {
   cliStatus(): Promise<CliStatus>;
   listOrgs(): Promise<ActionResult<Org[]>>;
+  refreshStatuses(): Promise<ActionResult<Org[]>>;
   login(req: LoginRequest): Promise<ActionResult<Org[]>>;
   cancelLogin(): Promise<boolean>;
   openOrg(target: string): Promise<ActionResult>;

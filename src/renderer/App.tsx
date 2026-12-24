@@ -108,6 +108,24 @@ export default function App() {
       [o.alias, o.username, o.instanceUrl, o.kind].join(' ').toLowerCase().includes(q));
   }, [orgs, search]);
 
+  async function refreshStatuses() {
+    setBusy('status');
+    setNotice(null);
+    try {
+      const data = record(await api.refreshStatuses());
+      if (data) {
+        setOrgs(data);
+        const bad = data.filter((o) =>
+          o.connectedStatus && o.connectedStatus !== 'Connected').length;
+        setNotice(bad === 0
+          ? `Status refreshed — all ${data.length} orgs connected.`
+          : `Status refreshed — ${data.length - bad} connected, ${bad} need attention (expired / not connected).`);
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function act<T>(label: string, run: () => Promise<ActionResult<T>>, success?: string) {
     setBusy(label);
     setNotice(null);
@@ -158,6 +176,15 @@ export default function App() {
           className="search" placeholder="Search orgs…" value={search}
           onChange={(e) => setSearch(e.target.value)} aria-label="Search orgs"
         />
+        <button
+          className="refresh-status" disabled={busy !== null}
+          onClick={() => void refreshStatuses()}
+          title="Check every org live — connected, session expired, or expired org"
+        >
+          {busy === 'status'
+            ? <Spinner label="Checking org statuses…" />
+            : '↻ Refresh org status'}
+        </button>
 
         <nav className="org-list" aria-label="Authenticated orgs">
           {ORG_SECTIONS.map((section) => {
@@ -182,6 +209,9 @@ export default function App() {
                         {o.username}
                         {o.isDefault ? ' · default' : ''}
                         {o.isDefaultDevHub ? ' · Dev Hub' : ''}
+                        {o.connectedStatus
+                          ? ` · ${o.connectedStatus === 'Connected' ? '● Connected' : `⚠ ${o.connectedStatus}`}`
+                          : ''}
                       </small>
                     </span>
                   </button>

@@ -4,6 +4,7 @@ import type { LoginRequest, OrgDeskApi } from '../shared/types';
 const api: OrgDeskApi = {
   cliStatus: () => ipcRenderer.invoke('cli:status'),
   listOrgs: () => ipcRenderer.invoke('orgs:list'),
+  refreshStatuses: () => ipcRenderer.invoke('orgs:refresh-statuses'),
   login: (req: LoginRequest) => ipcRenderer.invoke('orgs:login', req),
   cancelLogin: () => ipcRenderer.invoke('orgs:cancel-login'),
   openOrg: (target) => ipcRenderer.invoke('orgs:open', target),

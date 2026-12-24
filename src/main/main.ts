@@ -35,6 +35,7 @@ const ALLOWED_EXTERNAL = [
 app.whenReady().then(() => {
   ipcMain.handle('cli:status', () => sf.cliStatus());
   ipcMain.handle('orgs:list', () => sf.listOrgs());
+  ipcMain.handle('orgs:refresh-statuses', () => sf.refreshStatuses());
   ipcMain.handle('orgs:login', (_e, req: LoginRequest) => sf.login(req));
   ipcMain.handle('orgs:cancel-login', () => sf.cancelLogin());
   ipcMain.handle('orgs:open', (_e, target: string) => sf.openOrg(String(target)));

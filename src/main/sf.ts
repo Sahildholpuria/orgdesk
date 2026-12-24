@@ -166,6 +166,42 @@ export async function listOrgs(): Promise<ActionResult<Org[]>> {
   return exec(commands.listOrgs(), (p) => parseOrgList(p));
 }
 
+/**
+ * Live status check: `sf org list` only reads saved sign-ins, so a
+ * session can look Connected long after it expired. Ask the CLI to
+ * display every org (which talks to Salesforce) and report the real
+ * status — Connected, or Session expired / the CLI's own message.
+ */
+export async function refreshStatuses(): Promise<ActionResult<Org[]>> {
+  const listed = await listOrgs();
+  if (!listed.ok || !listed.data) return listed;
+  const orgs = listed.data;
+  const checked: Org[] = new Array(orgs.length);
+  let next = 0;
+  async function worker() {
+    while (next < orgs.length) {
+      const i = next++;
+      const org = orgs[i];
+      if (org.expirationDate && new Date(org.expirationDate) < new Date()) {
+        checked[i] = { ...org, connectedStatus: 'Expired' };
+        continue;
+      }
+      const res = await displayOrg(org.target);
+      const status = res.data?.connectedStatus;
+      checked[i] = {
+        ...org,
+        connectedStatus: res.ok
+          ? (typeof status === 'string' && status ? status : 'Connected')
+          : /expired|invalid_grant|auth|session/i.test(res.error ?? '')
+            ? 'Session expired'
+            : 'Not connected',
+      };
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, orgs.length) }, worker));
+  return { ok: true, data: checked, log: listed.log };
+}
+
 export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
   const aliasError = validateAlias(req.alias);
   if (aliasError) return { ok: false, error: aliasError, log: mockLog(['org', 'login', 'web']) };

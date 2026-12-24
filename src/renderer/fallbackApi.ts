@@ -25,6 +25,7 @@ function result<T>(data: T, command: string): ActionResult<T> {
 export const fallbackApi: OrgDeskApi = {
   cliStatus: async () => ({ found: true, binary: 'sf (demo)', version: 'demo', mock: true, platform: 'browser' }),
   listOrgs: async () => result(structuredClone(state), 'sf org list --json'),
+  refreshStatuses: async () => result(structuredClone(state), 'sf org display (each org)'),
   login: async (req: LoginRequest) => {
     state = [
       ...state.filter((o) => o.alias !== req.alias.trim()).map((o) => ({

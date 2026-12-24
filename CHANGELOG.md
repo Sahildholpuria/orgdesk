@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4 — 2026-12-24
+
+- New **↻ Refresh org status** button in the sidebar: checks every
+  org live against Salesforce (not just the saved sign-in list) and
+  shows the real status per org — Connected, Session expired,
+  Expired (scratch org past its expiry date) or Not connected — with
+  a summary toast
+
 ## 0.3.3 — 2026-12-22
 
 - Fix: orgs whose login URL is login.salesforce.com (the production
