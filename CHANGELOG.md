@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 — 2026-12-26
+
+- **Cleaner toolbar** — Refresh status, Scratch org and Command log stay
+  visible; Clean expired, Export/Import connections and Settings moved
+  into a **••• More** glass menu
+- **Sidebar org avatars** — coloured initial circles (deterministic per
+  org) with a status dot, so orgs are recognisable at a glance
+- **Tab icons** — every section tab now has a small icon
+- **Table polish** — sticky table headers, clearer row hover, and Users
+  "Last login" shown relative ("2 days ago", "Never") with the full
+  date on hover
+- **Sidebar version** — app version at the bottom of the sidebar, with
+  an "Update available" badge when a newer release exists
+
 ## 0.5.7 — 2026-12-26
 
 - Users list: **Log in as** button moved right after the user's name

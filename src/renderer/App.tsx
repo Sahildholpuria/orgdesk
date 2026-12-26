@@ -13,6 +13,7 @@ import type {
   ScratchEdition, TestLevel, UpdateInfo,
 } from '../shared/types';
 import { fallbackApi } from './fallbackApi';
+import { version as APP_VERSION } from '../../package.json';
 
 const api = window.orgdesk ?? fallbackApi;
 const KIND_LABEL: Record<Org['kind'], string> = {
@@ -40,6 +41,12 @@ const TABS = [
   ['backup', 'Backup'],
 ] as const;
 type Tab = typeof TABS[number][0];
+const TAB_ICONS: Record<Tab, string> = {
+  overview: 'home', schema: 'schema', soql: 'database', graphql: 'nodes',
+  import: 'swap', users: 'users', jobs: 'clock', packages: 'box',
+  sandboxes: 'layers', apex: 'code', tests: 'flask', logs: 'fileText',
+  deploy: 'rocket', analyzer: 'scan', backup: 'archive',
+};
 
 
 /* Inline SVG icons — consistent 16px stroke style, no emoji in chrome */
@@ -68,6 +75,19 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   star: <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8Z"/>,
   loginAs: <><circle cx="10" cy="8" r="3.5"/><path d="M4 20c.6-3.2 3-5 6-5 1.2 0 2.3.3 3.2.8M15.5 15.5H21m0 0-2.5-2.5m2.5 2.5-2.5 2.5"/></>,
   users: <><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.6-3.2 2.9-5 6-5s5.4 1.8 6 5M16 5.6a3.5 3.5 0 0 1 0 5.9M17.8 15.3c1.7.7 2.8 2.3 3.2 4.7"/></>,
+  ellipsis: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="2.6" />,
+  home: <><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5M10 20v-5h4v5"/></>,
+  schema: <><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/><path d="M11 7.5h5a2 2 0 0 1 2 2V13M13 16.5H8a2 2 0 0 1-2-2V11"/></>,
+  nodes: <><circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="8" r="2.6"/><circle cx="9" cy="18" r="2.6"/><path d="m8.3 7 7.1.6M7.2 8.4l1 7M16.4 10.2l-5 5.6"/></>,
+  swap: <><path d="M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5 3.5M7 16l3.5-3.5"/></>,
+  clock: <><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></>,
+  box: <><path d="m12 3.5 8 4.5v8l-8 4.5-8-4.5v-8Z"/><path d="m4 8 8 4.5L20 8M12 12.5v8"/></>,
+  layers: <><path d="m12 4 9 4.5-9 4.5-9-4.5Z"/><path d="m3.5 13.5 8.5 4.2 8.5-4.2M3.5 17.5l8.5 4.2 8.5-4.2"/></>,
+  code: <path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"/>,
+  flask: <><path d="M10 3.5h4M10.5 3.5v5L5 18a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5.5-9.5v-5"/><path d="M7.5 14.5h9"/></>,
+  rocket: <><path d="M12 15c5-3.5 6.5-8 6.5-11.5C15 3.5 10.5 5 7 10l-2.5 6L12 15Z"/><circle cx="14" cy="9" r="2"/><path d="M7 10c-2 .5-3.5 2-4 5 3-.5 4.5-2 5-4M12 15c-.5 2-2 3.5-5 4 .5-3 2-4.5 4-5"/></>,
+  scan: <><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="m9.5 15.5-1.8 1.8M14.8 9.2a3.6 3.6 0 1 0-5 5 3.6 3.6 0 0 0 5-5Z"/></>,
+  archive: <><rect x="3.5" y="5" width="17" height="4.5" rx="1"/><path d="M5.5 9.5V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5M10 13.5h4"/></>,
 };
 function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return (
@@ -77,6 +97,57 @@ function Icon({ name, size = 16 }: { name: string; size?: number }) {
       {ICON_PATHS[name]}
     </svg>
   );
+}
+
+/* Sidebar org avatar: deterministic colour from alias/username hash,
+   initials in a circle, status dot pinned to its corner. */
+const AVATAR_GRADIENTS = [
+  'linear-gradient(145deg,#1b96ff,#014486)', 'linear-gradient(145deg,#06a59a,#056764)',
+  'linear-gradient(145deg,#7c5cff,#4b2eaa)', 'linear-gradient(145deg,#e8830c,#b85c00)',
+  'linear-gradient(145deg,#d6457a,#9c2b57)', 'linear-gradient(145deg,#2e9e5b,#177245)',
+  'linear-gradient(145deg,#0e8fb5,#075e7a)', 'linear-gradient(145deg,#5b7fb8,#33527f)',
+];
+function orgInitials(o: Org): string {
+  const name = (o.alias ?? o.username.split('@')[0]).trim();
+  const words = name.split(/[\s._-]+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
+}
+function orgAvatarBg(o: Org): string {
+  const key = (o.alias ?? '') + o.username;
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
+}
+function OrgAvatar({ org: o }: { org: Org }) {
+  const status = o.connectedStatus ?? '';
+  const dotClass = status === 'Connected' ? 'ok'
+    : /expired|not connected|failed/i.test(status) ? 'bad' : o.kind;
+  return (
+    <span className="org-avatar" aria-hidden style={{ background: orgAvatarBg(o) }}>
+      <span className="org-avatar-initials">{orgInitials(o)}</span>
+      <span className={`dot org-avatar-dot ${dotClass}`}
+        title={status || KIND_LABEL[o.kind]} />
+    </span>
+  );
+}
+
+/** "2 days ago" for a Salesforce datetime; "Never" when empty. */
+function relativeTime(value: unknown): string {
+  if (!value) return 'Never';
+  const t = new Date(String(value)).getTime();
+  if (Number.isNaN(t)) return String(value);
+  const secs = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (secs < 60) return 'Just now';
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return mins === 1 ? '1 minute ago' : `${mins} minutes ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return days === 1 ? '1 day ago' : `${days} days ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return months === 1 ? '1 month ago' : `${months} months ago`;
+  const years = Math.floor(days / 365);
+  return years === 1 ? '1 year ago' : `${years} years ago`;
 }
 
 function Spinner({ label }: { label?: string }) {
@@ -387,6 +458,23 @@ export default function App() {
   const [showScratch, setShowScratch] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showMore) return;
+    const onDown = (e: MouseEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setShowMore(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMore(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [showMore]);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [hiddenTabs, setHiddenTabs] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('orgdesk-hidden-tabs') ?? '[]'); }
@@ -707,10 +795,7 @@ export default function App() {
                       setOrgMenu({ x: e.clientX, y: e.clientY, org: o });
                     }}
                   >
-                    <span className="org-initial" aria-hidden>
-                      {(o.alias ?? o.username).slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className={`dot ${o.kind}`} aria-hidden />
+                    <OrgAvatar org={o} />
                     <span className="org-item-text">
                       <strong>{o.alias ?? o.username}</strong>
                       <small>
@@ -768,6 +853,16 @@ export default function App() {
               Install Salesforce CLI →
             </button>
           )}
+          <div className="app-version">
+            <span>OrgDesk v{update?.current ?? APP_VERSION}</span>
+            {update && (
+              <button type="button" className="update-badge"
+                title={`OrgDesk ${update.latest} is available — view release`}
+                onClick={() => void api.openExternal(update.url)}>
+                Update available
+              </button>
+            )}
+          </div>
         </footer>
       </aside>
 
@@ -797,44 +892,64 @@ export default function App() {
             <button onClick={() => setShowScratch(true)} title="Create scratch org">
               <Icon name="plus" size={15} /><span className="tb-label">Scratch org</span>
             </button>
-            <button disabled={busy !== null} title="Remove local sign-ins for expired scratch orgs"
-              onClick={async () => {
-                if (await confirmAction('Clean expired scratch orgs?\n\nRemoves local sign-ins for non-active scratch orgs only.'))
-                  void applyOrgList('clean', () => api.cleanScratch(),
-                    'Expired scratch orgs cleaned.');
-              }}>
-              <Icon name="trash" size={15} /><span className="tb-label">Clean expired</span>
-            </button>
             <span className="utility-sep" aria-hidden />
             <button onClick={() => setShowLogs((v) => !v)} title="Command log"
               aria-pressed={showLogs}>
               <Icon name="list" size={15} />
               <span className="tb-label">Command log{logs.length ? ` (${logs.length})` : ''}</span>
             </button>
-            <button title="Export connections (no tokens)" onClick={() => downloadText('orgdesk-connections.json',
-              JSON.stringify(orgs.map((o) => ({
-                alias: o.alias, username: o.username,
-                loginUrl: o.loginUrl, kind: o.kind,
-              })), null, 2), 'application/json')}>
-              <Icon name="download" size={15} /><span className="tb-label">Export</span>
-            </button>
-            <label className="file-button tb-file" title="Import connections">
-              <Icon name="upload" size={15} /><span className="tb-label">Import</span>
-              <input type="file" accept=".json,application/json" hidden
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  try {
-                    const parsed = JSON.parse(await file.text());
-                    if (Array.isArray(parsed)) setImportedOrgs(parsed);
-                  } catch { setError('That connections file could not be read.'); }
-                  e.target.value = '';
-                }} />
-            </label>
-            <span className="utility-sep" aria-hidden />
-            <button onClick={() => setShowSettings(true)} title="Settings" aria-label="Settings">
-              <Icon name="gear" size={16} />
-            </button>
+            <div className="more-wrap" ref={moreRef}>
+              <button onClick={() => setShowMore((v) => !v)} title="More actions"
+                aria-label="More actions" aria-haspopup="menu"
+                aria-expanded={showMore}>
+                <Icon name="ellipsis" size={16} />
+                <span className="tb-label">More</span>
+              </button>
+              {showMore && (
+                <div className="more-menu" role="menu" aria-label="More actions">
+                  <button role="menuitem" disabled={busy !== null}
+                    title="Remove local sign-ins for expired scratch orgs"
+                    onClick={async () => {
+                      setShowMore(false);
+                      if (await confirmAction('Clean expired scratch orgs?\n\nRemoves local sign-ins for non-active scratch orgs only.'))
+                        void applyOrgList('clean', () => api.cleanScratch(),
+                          'Expired scratch orgs cleaned.');
+                    }}>
+                    <Icon name="trash" size={15} /> Clean expired
+                  </button>
+                  <button role="menuitem" title="Export connections (no tokens)"
+                    onClick={() => {
+                      setShowMore(false);
+                      downloadText('orgdesk-connections.json',
+                        JSON.stringify(orgs.map((o) => ({
+                          alias: o.alias, username: o.username,
+                          loginUrl: o.loginUrl, kind: o.kind,
+                        })), null, 2), 'application/json');
+                    }}>
+                    <Icon name="download" size={15} /> Export connections
+                  </button>
+                  <label className="more-menu-item" title="Import connections">
+                    <Icon name="upload" size={15} /> Import connections
+                    <input type="file" accept=".json,application/json" hidden
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        setShowMore(false);
+                        if (!file) return;
+                        try {
+                          const parsed = JSON.parse(await file.text());
+                          if (Array.isArray(parsed)) setImportedOrgs(parsed);
+                        } catch { setError('That connections file could not be read.'); }
+                        e.target.value = '';
+                      }} />
+                  </label>
+                  <span className="more-menu-sep" aria-hidden />
+                  <button role="menuitem" title="Settings"
+                    onClick={() => { setShowMore(false); setShowSettings(true); }}>
+                    <Icon name="gear" size={15} /> Settings
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         {update && (
@@ -970,7 +1085,8 @@ export default function App() {
                 <button key={t} role="tab" aria-selected={tab === t}
                   tabIndex={tab === t ? 0 : -1}
                   className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-                  {label}
+                  <Icon name={TAB_ICONS[t]} size={14} />
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -2330,7 +2446,9 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
                   <td title={cellText(r.Email)}><span className="cell-clip">{cellText(r.Email)}</span></td>
                   <td title={cellText(r.Profile)}><span className="cell-clip">{cellText(r.Profile)}</span></td>
                   <td>{cellText(r.UserRole)}</td><td>{cellText(r.IsActive)}</td>
-                  <td>{cellText(r.LastLoginDate)}</td>
+                  <td title={r.LastLoginDate
+                    ? new Date(String(r.LastLoginDate)).toLocaleString()
+                    : 'Never logged in'}>{relativeTime(r.LastLoginDate)}</td>
                 </tr>
               ))}
             </tbody>

@@ -57,7 +57,7 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Debug logs** — list, read and delete logs; turn on logging for a user (TraceFlag).
 - **Deploy / Retrieve** — validate, deploy, retrieve, deployment status with cancel, and compare your project against the org.
 - **Schema** — searchable object list with fields, plus a draggable diagram (lookup lines, zoom, Mermaid/SVG export).
-- **Users** — list with search/filter; **Log in as** any active user in the browser (needs "Administrators Can Log in as Any User" in Setup), freeze/unfreeze, generate password (shown once), permission sets.
+- **Users** — list with search/filter and relative last-login times; **Log in as** any active user in the browser (needs "Administrators Can Log in as Any User" in Setup), freeze/unfreeze, generate password (shown once), permission sets.
 - **Jobs** — scheduled + async jobs; abort, unschedule, auto-refresh.
 - **Packages** — installed packages, install by 04t ID, Dev Hub package/version lists.
 - **Import & Export** — export CSV/Excel/JSON, import CSV/Excel with Bulk upsert, and copy records between orgs (check counts first).
@@ -67,7 +67,7 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Backup** — per-object or all-objects backup with manifest, history, restore, and a daily/weekly schedule while the app is open.
 - **Scratch orgs** — create from your Dev Hub, delete, clean expired sign-ins.
 - **Overview insights** — licenses, inactive users, and a health check (powerful users, limits, failed jobs, coverage).
-- **Command palette** (Ctrl/Cmd+K), tab shortcuts (Ctrl/Cmd+1–9,0), settings to hide tabs, connections export/import (no tokens), and an update check on startup.
+- **Command palette** (Ctrl/Cmd+K), tab shortcuts (Ctrl/Cmd+1–9,0), settings to hide tabs, connections export/import (no tokens, under the toolbar **••• More** menu), and an update check on startup (version + "Update available" badge at the bottom of the sidebar).
 - **Command log** — every `sf` command OrgDesk ran, its duration and output.
 - **Toast messages** that dismiss themselves, and the Salesforce SLDS spinner wherever something is loading.
 - **Light / Dark mode** — one tap on the ☾/☀ icon at the top of the sidebar; remembered between launches.
