@@ -131,7 +131,7 @@ function createWindow() {
     // Native macOS chrome: traffic lights inset into our toolbar/sidebar.
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: { x: 16, y: 18 } }
+          trafficLightPosition: { x: 20, y: 20 } }
       : {}),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),

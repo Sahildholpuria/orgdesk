@@ -1708,3 +1708,61 @@ button.update-badge:hover:not(:disabled) { filter: brightness(1.08); }
     -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 :root[data-theme='dark'] .more-menu { background: rgba(22, 48, 72, .94); }
+
+/* ---------- v0.6.1 screenshot fixes ---------- */
+/* 1. Traffic lights (x:20,y:20 in main.ts, centred on the 52px toolbar):
+   reserve a clean 52px band at the sidebar top on macOS so the brand,
+   expand button and rail icons never crowd them. Collapsed rail is
+   78px wide — the three lights span x 20-72px and fit inside it. */
+html.platform-darwin .sidebar { padding-top: 52px; }
+html.platform-darwin .utility-toolbar { padding-left: var(--main-pad); }
+.app.sidebar-collapsed .sidebar {
+  width: 78px; min-width: 78px; padding-left: 10px; padding-right: 10px;
+}
+.app.sidebar-collapsed .brand { margin-top: 2px; }
+@media (max-width: 820px) {
+  html.platform-darwin .sidebar { padding-top: 52px; }
+  .app.sidebar-collapsed .sidebar { width: 100%; min-width: 0; }
+}
+/* 2. Visible expand/collapse control (tooltips in App.tsx) */
+button.rail-expand {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; min-height: 30px; border-radius: 8px;
+  background: rgba(255,255,255,.08); color: #dceefb;
+  border: 1px solid rgba(255,255,255,.16); font-size: 12.5px;
+}
+button.rail-expand:hover { background: rgba(255,255,255,.16); }
+.app.sidebar-collapsed button.rail-expand { width: 44px; margin: 0 auto; }
+.app.sidebar-collapsed button.rail-expand .sb-label { display: none; }
+/* 3. Tabs overflow: chevrons + fade edges only when tabs overflow */
+.tabs-wrap { position: relative; display: flex; align-items: center; gap: 4px; }
+.tabs-wrap .tabs { flex: 1; min-width: 0; max-width: none; }
+/* fade the tab strip itself at whichever edge can still scroll */
+.tabs-wrap.can-left.can-right .tabs {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+.tabs-wrap.can-right:not(.can-left) .tabs {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.tabs-wrap.can-left:not(.can-right) .tabs {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px);
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+button.tabs-scroll {
+  flex-shrink: 0; width: 28px; height: 28px; min-height: 28px; padding: 0;
+  border-radius: 999px; display: grid; place-items: center;
+}
+button.tabs-scroll:disabled { opacity: .35; }
+/* 4. Wider content, less left gap when the rail is collapsed */
+.main > * { max-width: 1280px; }
+.app.sidebar-collapsed .main { padding-left: 16px; }
+.app.sidebar-collapsed .main > *:not(.utility-toolbar) { margin-left: 0; }
+/* 5. Sidebar scrollbar: thin, hidden until hover */
+.org-list { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.org-list:hover { scrollbar-color: rgba(255,255,255,.35) transparent; }
+.org-list::-webkit-scrollbar { width: 6px; }
+.org-list::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+.org-list:hover::-webkit-scrollbar-thumb { background: rgba(255,255,255,.35); }
+.org-list::-webkit-scrollbar-track { background: transparent; }

@@ -71,6 +71,8 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   fileText: <><path d="M7 3.5h7L19 8v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 7 3.5Z"/><path d="M14 3.5V8h5M8.5 13h7M8.5 16.5h7"/></>,
   briefcase: <><rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3.5 13h17"/></>,
   database: <><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></>,
+  chevronLeft: <path d="m14 6-6 6 6 6"/>,
+  chevronRight: <path d="m10 6 6 6-6 6"/>,
   chevrons: <path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>,
   star: <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8Z"/>,
   loginAs: <><circle cx="10" cy="8" r="3.5"/><path d="M4 20c.6-3.2 3-5 6-5 1.2 0 2.3.3 3.2.8M15.5 15.5H21m0 0-2.5-2.5m2.5 2.5-2.5 2.5"/></>,
@@ -515,6 +517,19 @@ export default function App() {
   })());
   const scrollByTabRef = useRef<Record<string, number>>({});
   const mainRef = useRef<HTMLElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [tabsScroll, setTabsScroll] = useState(
+    { overflow: false, left: false, right: false });
+  const updateTabsScroll = useCallback(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setTabsScroll({
+      overflow: max > 4,
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft < max - 4,
+    });
+  }, []);
   useEffect(() => {
     localStorage.setItem('orgdesk-sidebar-collapsed', sidebarCollapsed ? '1' : '0');
   }, [sidebarCollapsed]);
@@ -562,6 +577,14 @@ export default function App() {
     document.querySelector('.tabs button.active')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [tab, org?.target]);
+  useEffect(() => {
+    updateTabsScroll();
+    const el = tabsRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateTabsScroll);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [updateTabsScroll, tab, org?.target, hiddenTabs, sidebarCollapsed]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -738,6 +761,15 @@ export default function App() {
           </button>
         </div>
 
+        <button type="button" className="rail-expand"
+          aria-pressed={sidebarCollapsed}
+          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          onClick={() => setSidebarCollapsed((v) => !v)}>
+          <Icon name={sidebarCollapsed ? 'chevronRight' : 'chevronLeft'} size={16} />
+          <span className="sb-label">{sidebarCollapsed ? 'Expand' : 'Collapse'}</span>
+        </button>
+
         <div className="sidebar-actions">
           <button className="primary" onClick={() => setShowAdd(true)}
             title="Add org">
@@ -756,7 +788,10 @@ export default function App() {
               .map((t) => filtered.find((o) => o.target === t))
               .filter((o): o is Org => !!o
                 && !favourites.includes(o.username));
-            const sections = [
+            const sections = sidebarCollapsed
+              ? [{ kind: 'all', title: 'Orgs',
+                  orgs: [...new Map(filtered.map((o) => [o.username, o])).values()] }]
+              : [
               ...(favOrgs.length
                 ? [{ kind: 'favourites', title: 'Favourites', orgs: favOrgs }]
                 : []),
@@ -1065,7 +1100,16 @@ export default function App() {
               </div>
             </header>
 
-            <div className="tabs" role="tablist" aria-label="Org sections"
+            <div className={`tabs-wrap${tabsScroll.overflow ? ' has-overflow' : ''}${tabsScroll.left ? ' can-left' : ''}${tabsScroll.right ? ' can-right' : ''}`}>
+              {tabsScroll.overflow && (
+              <button type="button" className="tabs-scroll left" aria-label="Scroll tabs left"
+                title="More tabs" disabled={!tabsScroll.left}
+                onClick={() => tabsRef.current
+                  ?.scrollBy({ left: -240, behavior: 'smooth' })}>
+                <Icon name="chevronLeft" size={15} />
+              </button>
+              )}
+            <div className="tabs" ref={tabsRef} onScroll={updateTabsScroll} role="tablist" aria-label="Org sections"
               onKeyDown={(e) => {
                 if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key))
                   return;
@@ -1089,6 +1133,15 @@ export default function App() {
                   <span>{label}</span>
                 </button>
               ))}
+            </div>
+              {tabsScroll.overflow && (
+              <button type="button" className="tabs-scroll right" aria-label="Scroll tabs right"
+                title="More tabs" disabled={!tabsScroll.right}
+                onClick={() => tabsRef.current
+                  ?.scrollBy({ left: 240, behavior: 'smooth' })}>
+                <Icon name="chevronRight" size={15} />
+              </button>
+              )}
             </div>
             </div>
 

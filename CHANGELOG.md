@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 — 2026-12-26
+
+- macOS traffic lights aligned with the toolbar; collapsed sidebar rail
+  is wider with a visible expand button and tooltips, and shows each
+  org once
+- Tabs get fade edges + chevron scroll buttons when they overflow
+- Wider content area on large windows; sidebar scrollbar hides until hover
+
 ## 0.6.0 — 2026-12-26
 
 - **Cleaner toolbar** — Refresh status, Scratch org and Command log stay
