@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6 — 2026-12-26
+
+- Header truly fixed: app shell is fixed-height and only the content
+  scrolls, so the toolbar (search, Refresh status, Scratch org, Clean
+  expired, Command log, Export/Import), org header and tabs stay
+  stuck on top
+- Org header section is now a rounded card, matching the org detail
+  section below it
+
 ## 0.5.5 — 2026-12-24
 
 - Sticky header: toolbar, org header and tabs stay fixed on top while content scrolls
