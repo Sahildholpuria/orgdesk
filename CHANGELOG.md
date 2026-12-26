@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7 — 2026-12-26
+
+- Users list: **Log in as** button moved right after the user's name
+
 ## 0.5.6 — 2026-12-26
 
 - Header truly fixed: app shell is fixed-height and only the content

@@ -2304,7 +2304,7 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
           <table>
             <thead><tr>
               <th>Name</th><th>Username</th><th>Email</th><th>Profile</th>
-              <th>Role</th><th>Active</th><th>Last login</th><th />
+              <th>Role</th><th>Active</th><th>Last login</th>
             </tr></thead>
             <tbody>
               {records.map((r) => (
@@ -2313,21 +2313,24 @@ function UsersPanel({ org, act }: { org: Org; act: Act }) {
                   onClick={() => {
                     setSelectedUser(r); setPermSets(null); setGenerated(null);
                   }}>
-                  <td title={cellText(r.Name)}><span className="cell-clip">{cellText(r.Name)}</span></td>
+                  <td title={cellText(r.Name)}>
+                    <span className="user-name-cell">
+                      <span className="cell-clip">{cellText(r.Name)}</span>
+                      <button className="row-action login-as-btn"
+                        disabled={running || r.IsActive !== true}
+                        title={r.IsActive === true
+                          ? `Log in as ${cellText(r.Name)} in the browser`
+                          : 'Inactive users cannot be logged in as'}
+                        onClick={(e) => { e.stopPropagation(); void loginAs(r); }}>
+                        <Icon name="loginAs" size={14} /> Log in as
+                      </button>
+                    </span>
+                  </td>
                   <td title={cellText(r.Username)}><span className="cell-clip">{cellText(r.Username)}</span></td>
                   <td title={cellText(r.Email)}><span className="cell-clip">{cellText(r.Email)}</span></td>
                   <td title={cellText(r.Profile)}><span className="cell-clip">{cellText(r.Profile)}</span></td>
                   <td>{cellText(r.UserRole)}</td><td>{cellText(r.IsActive)}</td>
                   <td>{cellText(r.LastLoginDate)}</td>
-                  <td>
-                    <button className="row-action" disabled={running || r.IsActive !== true}
-                      title={r.IsActive === true
-                        ? `Log in as ${cellText(r.Name)} in the browser`
-                        : 'Inactive users cannot be logged in as'}
-                      onClick={(e) => { e.stopPropagation(); void loginAs(r); }}>
-                      <Icon name="loginAs" size={14} /> Log in as
-                    </button>
-                  </td>
                 </tr>
               ))}
             </tbody>
