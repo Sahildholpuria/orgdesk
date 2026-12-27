@@ -8,7 +8,8 @@
     "files": [
       "dist/**",
       "dist-electron/**",
-      "package.json"
+      "package.json",
+      "!**/*.map"
     ],
     "linux": {
       "category": "Development",
@@ -26,7 +27,8 @@
     },
     "nsis": {
       "allowToChangeInstallationDirectory": true,
-      "oneClick": false
+      "oneClick": false,
+      "differentialPackage": false
     },
     "productName": "OrgDesk",
     "win": {
@@ -34,12 +36,14 @@
       "target": [
         "nsis"
       ]
-    }
-  },
-  "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "xlsx": "^0.18.5"
+    },
+    "asar": true,
+    "compression": "maximum",
+    "electronLanguages": [
+      "en"
+    ],
+    "removePackageScripts": true,
+    "removePackageKeywords": true
   },
   "description": "OrgDesk \u2014 a friendly desktop GUI for the Salesforce CLI (sf) on macOS and Windows. Manage production, sandbox and scratch orgs without the terminal.",
   "devDependencies": {
@@ -53,7 +57,10 @@
     "esbuild": "^0.28.0",
     "typescript": "^5.9.0",
     "vite": "^8.0.0",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "xlsx": "^0.18.5"
   },
   "engines": {
     "node": ">=20"
@@ -70,11 +77,11 @@
     "dev:desktop": "npm run build:main && cross-env ORGDESK_DEV_URL=http://localhost:5173 electron .",
     "dist": "npm run icon && npm run build && electron-builder --publish never",
     "dist:mac": "npm run icon && npm run build && electron-builder --mac --arm64 --x64 --publish never",
-    "dist:win": "npm run icon && npm run build && electron-builder --win --x64 --arm64 --publish never",
+    "dist:win": "npm run icon && npm run build && electron-builder --win --x64 --publish never",
     "start": "npm run build && electron .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "icon": "node scripts/generate-icon.mjs"
   },
-  "version": "0.6.1"
+  "version": "0.7.0"
 }

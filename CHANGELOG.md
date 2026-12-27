@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 — 2026-12-27
+
+- Full UI audit fixes: tabs fit without clipping, duplicate Collapse
+  button and Recent section removed (orgs shown once per kind +
+  Favourites), dialog command preview wraps cleanly, larger click
+  targets, better muted-text contrast, consistent spacing
+- Much smaller downloads: Windows installer is now a single x64 build
+  (was x64+ARM64 in one file, ~231 MB → roughly half; ARM Windows runs
+  it via emulation), maximum compression, English-only Electron
+  locales, and bundled libraries are no longer packed twice
+
 ## 0.6.1 — 2026-12-26
 
 - macOS traffic lights aligned with the toolbar; collapsed sidebar rail

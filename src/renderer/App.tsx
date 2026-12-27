@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   buildMermaid, commands, isProduction, parseFromObject, previewCommand,
   recordsToCsv, validateAlias, validateApiName, validateInstanceUrl,
@@ -33,11 +32,11 @@ const ORG_SECTIONS: { kind: Org['kind']; title: string; match: (o: Org) => boole
 ];
 
 const TABS = [
-  ['overview', 'Overview'], ['schema', 'Schema'], ['soql', 'SOQL query'],
-  ['graphql', 'GraphQL'], ['import', 'Import & Export'], ['users', 'Users'],
+  ['overview', 'Overview'], ['schema', 'Schema'], ['soql', 'SOQL'],
+  ['graphql', 'GraphQL'], ['import', 'Import/Export'], ['users', 'Users'],
   ['jobs', 'Jobs'], ['packages', 'Packages'], ['sandboxes', 'Sandboxes'],
-  ['apex', 'Anonymous Apex'], ['tests', 'Apex tests'], ['logs', 'Debug logs'],
-  ['deploy', 'Deploy / Retrieve'], ['analyzer', 'Code Analyzer'],
+  ['apex', 'Anon Apex'], ['tests', 'Apex tests'], ['logs', 'Debug logs'],
+  ['deploy', 'Deploy'], ['analyzer', 'Analyzer'],
   ['backup', 'Backup'],
 ] as const;
 type Tab = typeof TABS[number][0];
@@ -794,9 +793,6 @@ export default function App() {
               : [
               ...(favOrgs.length
                 ? [{ kind: 'favourites', title: 'Favourites', orgs: favOrgs }]
-                : []),
-              ...(recentList.length > 1
-                ? [{ kind: 'recent', title: 'Recent', orgs: recentList }]
                 : []),
               ...ORG_SECTIONS.map((section) => ({
                 kind: section.kind as string, title: section.title,
@@ -2909,6 +2905,7 @@ function ImportExportPanel({ org, orgs, act }: { org: Org; orgs: Org[]; act: Act
             if (!file) return;
             setCsvName(file.name);
             if (/\.xlsx?$/i.test(file.name)) {
+              const XLSX = await import('xlsx');
               const book = XLSX.read(await file.arrayBuffer());
               const sheet = book.Sheets[book.SheetNames[0]];
               setCsvText(XLSX.utils.sheet_to_csv(sheet));
@@ -3616,7 +3613,8 @@ function downloadText(filename: string, text: string, type = 'text/plain') {
   URL.revokeObjectURL(url);
 }
 
-function downloadExcel(records: Record<string, unknown>[], filename: string) {
+async function downloadExcel(records: Record<string, unknown>[], filename: string) {
+  const XLSX = await import('xlsx');
   const sheet = XLSX.utils.json_to_sheet(records.map((r) => {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(r))

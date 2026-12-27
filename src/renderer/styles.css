@@ -1766,3 +1766,41 @@ button.tabs-scroll:disabled { opacity: .35; }
 .org-list::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
 .org-list:hover::-webkit-scrollbar-thumb { background: rgba(255,255,255,.35); }
 .org-list::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- v0.7.0 UI audit fixes ---------- */
+/* 1. Duplicate collapse control: toolbar toggle is enough when expanded */
+.app:not(.sidebar-collapsed) .rail-expand { display: none; }
+/* 2. Tabs fit at 1440 without clipping a half tab */
+.tabs button { padding: 6px 8px; font-size: 12.5px; gap: 5px; }
+.tabs button .icon { width: 13px; height: 13px; }
+.tabs { gap: 2px; padding: 3px; }
+/* 3. Sidebar rows: no crowding, star clear of username */
+.org-item { min-height: 48px; padding: 7px 10px; }
+button.fav-btn { min-width: 28px; min-height: 28px; flex-shrink: 0; }
+/* 4. Overview facts: instance URL gets room, no truncation */
+.facts { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.fact dd { overflow-wrap: anywhere; }
+/* 5. Dialog command preview wraps at spaces, never mid-word */
+.preview, .output { overflow-wrap: break-word; word-break: normal; }
+.dialog { max-height: min(92dvh, 860px); overflow-y: auto; }
+/* 6. Small targets raised to 28px */
+button.copy-btn, .copy-btn { min-width: 28px; min-height: 28px; }
+input[type='checkbox'] { width: 16px; height: 16px; }
+/* 7. Muted text contrast (light + dark) */
+:root { --muted: #4f5b66; }
+:root[data-theme='dark'] { --muted: #a8bccb; }
+/* 8. Consistent card/input rhythm */
+.card { padding: 16px 18px; }
+input, textarea, .popup-btn { min-height: 32px; }
+label { margin-top: 12px; }
+label:first-child { margin-top: 0; }
+/* 9. Tables: readable cell padding, no cramped rows */
+th, td { padding: 8px 12px; }
+tbody tr { min-height: 36px; }
+/* 10. Toolbar icon-only buttons keep clear hit area at 900px */
+@media (max-width: 1100px) {
+  .utility-actions button { min-width: 32px; min-height: 32px; }
+}
+/* Tabs wrap to a second row instead of hiding behind scroll */
+.tabs { flex-wrap: wrap; overflow-x: visible; border-radius: 16px; }
+.tabs-scroll { display: none !important; }
