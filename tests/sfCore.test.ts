@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   ASYNC_JOBS_SOQL, SANDBOXES_SOQL, USERS_SOQL, buildBackupManifest,
   buildHealthFindings, buildMermaid, commands, compareVersions, copyableFields,
-  editableFields, loginAsPath, loginAsUrl, parseDescribe, parseFrontdoorUrl, parseFromObject, parseObjectList, parseOrgList,
+  editableFields, loginAsPath, loginAsUrl, logoutUrlFor, needsRelogin,
+  reloginCommand, reloginRequest, parseDescribe, parseFrontdoorUrl, parseFromObject, parseObjectList, parseOrgList,
   parsePackages, parseSfJson, parseViolations, recordsToCsv, redact, simpleDiff,
   soqlEscape, validateAlias, validateApiName, validateInstanceUrl,
   validatePackageId, validateRecordId, validateRelativePath, validateSandboxName,
@@ -496,5 +497,75 @@ describe('login as user', () => {
     expect(out.result.url).not.toContain('SECRET123');
     expect(out.result.url).not.toContain('OTP456');
     expect(out.result.url).toContain('sid=[redacted]');
+  });
+});
+
+describe('expired-session re-login', () => {
+  const org = (over: Record<string, unknown>) => ({
+    target: 'UAT', alias: 'UAT', username: 'admin@acme.example.uat',
+    kind: 'sandbox', connectedStatus: 'Session expired',
+    isDefault: true, isDefaultDevHub: false, isDevHub: false, isSandbox: true,
+    ...over,
+  }) as never;
+
+  it('detects disconnected statuses only', () => {
+    expect(needsRelogin(org({}))).toBe(true);
+    expect(needsRelogin(org({ connectedStatus: 'Expired' }))).toBe(true);
+    expect(needsRelogin(org({ connectedStatus: 'Not connected' }))).toBe(true);
+    expect(needsRelogin(org({ connectedStatus: 'Connected' }))).toBe(false);
+    expect(needsRelogin(org({ connectedStatus: 'Active' }))).toBe(false);
+    expect(needsRelogin(org({ connectedStatus: undefined }))).toBe(false);
+  });
+
+  it('sandbox re-login uses test.salesforce.com, same alias, default kept', () => {
+    expect(reloginCommand(org({
+      loginUrl: 'https://login.salesforce.com',
+    }))).toEqual([
+      'org', 'login', 'web', '--instance-url', 'https://test.salesforce.com',
+      '--alias', 'UAT', '--set-default', '--json',
+    ]);
+    expect(reloginRequest(org({})).freshLogin).toBe(true);
+    expect(logoutUrlFor(reloginRequest(org({}))))
+      .toBe('https://test.salesforce.com/secur/logout.jsp');
+  });
+
+  it('production re-login never uses the sandbox host', () => {
+    const args = reloginCommand(org({
+      target: 'Prod', alias: 'Prod', kind: 'production', isSandbox: false,
+      isDefault: false, isDefaultDevHub: true, isDevHub: true,
+      loginUrl: 'https://test.salesforce.com',
+    }));
+    expect(args).toContain('https://login.salesforce.com');
+    expect(args).not.toContain('https://test.salesforce.com');
+    expect(args).toContain('--set-default-dev-hub');
+    expect(args).not.toContain('--set-default');
+  });
+
+  it('stored My Domain login URL wins so the right org opens', () => {
+    expect(reloginCommand(org({
+      loginUrl: 'https://acme--uat.sandbox.my.salesforce.com',
+    }))).toContain('https://acme--uat.sandbox.my.salesforce.com');
+    expect(reloginCommand(org({
+      target: 'Prod', alias: 'Prod', kind: 'production', isSandbox: false,
+      loginUrl: 'https://acme.my.salesforce.com',
+    }))).toContain('https://acme.my.salesforce.com');
+  });
+
+  it('untrusted or kind-mismatched stored URLs fall back to standard host', () => {
+    expect(reloginCommand(org({ loginUrl: 'https://evil.example.com' })))
+      .toContain('https://test.salesforce.com');
+    expect(reloginCommand(org({
+      target: 'Prod', alias: 'Prod', kind: 'production', isSandbox: false,
+      loginUrl: 'https://acme--uat.sandbox.my.salesforce.com',
+    }))).toContain('https://login.salesforce.com');
+  });
+
+  it('open / open-setup go through sf org open frontdoor, no raw URL', () => {
+    expect(commands.open('UAT')).toEqual(
+      ['org', 'open', '--target-org', 'UAT', '--json']);
+    expect(commands.open('UAT', 'setup')).toEqual([
+      'org', 'open', '--target-org', 'UAT',
+      '--path', 'lightning/setup/SetupOneHome/home', '--json',
+    ]);
   });
 });

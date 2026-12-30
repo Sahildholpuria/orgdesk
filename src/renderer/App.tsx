@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  buildMermaid, commands, isProduction, parseFromObject, previewCommand,
+  buildMermaid, commands, isProduction, needsRelogin, parseFromObject,
+  previewCommand, reloginRequest,
   recordsToCsv, validateAlias, validateApiName, validateInstanceUrl,
   validateSandboxName,
 } from '../shared/sfCore';
@@ -740,6 +741,16 @@ export default function App() {
     }
   }
 
+  /** One-click re-login for an expired/disconnected org: same alias,
+      kind-correct login URL, fresh browser session, defaults kept.
+      The login call returns the refreshed list, so no extra refresh. */
+  async function relogin(o: Org) {
+    setSelected(o.target);
+    setNotice(`Opening Salesforce sign-in for ${o.alias ?? o.username}…`);
+    await applyOrgList('relogin', () => api.login(reloginRequest(o)),
+      `${o.alias ?? o.username} logged in again — Connected.`);
+  }
+
   return (
     <div className={sidebarCollapsed ? 'app sidebar-collapsed' : 'app'}>
       <AlertHost />
@@ -838,6 +849,14 @@ export default function App() {
                           : ''}
                       </small>
                     </span>
+                    {needsRelogin(o) && !sidebarCollapsed && (
+                      <button type="button" className="relogin-btn"
+                        disabled={busy !== null}
+                        title={`Session expired — log in again as ${o.username}`}
+                        onClick={(e) => { e.stopPropagation(); void relogin(o); }}>
+                        {busy === 'relogin' ? 'Waiting…' : 'Log in again'}
+                      </button>
+                    )}
                     <button type="button"
                       className={`fav-btn${isFav ? ' active' : ''}`}
                       aria-pressed={isFav}
@@ -1041,13 +1060,32 @@ export default function App() {
                   <span className={`badge ${org.kind}`}>{KIND_LABEL[org.kind]}</span>
                   {org.isDefault && <span className="badge">Default org</span>}
                   {org.isDefaultDevHub && <span className="badge">Default Dev Hub</span>}
-                  {org.connectedStatus && <span className="badge">{org.connectedStatus}</span>}
+                  {org.connectedStatus && (
+                    <span className={`badge${needsRelogin(org) ? ' badge-expired' : ''}`}>
+                      {org.connectedStatus}
+                    </span>
+                  )}
                   {org.expirationDate && <span className="badge">Expires {org.expirationDate}</span>}
                 </div>
               </div>
               <div className="actions">
+                {needsRelogin(org) && (
+                  busy === 'relogin' ? (
+                    <button className="primary" onClick={() => void api.cancelLogin()}>
+                      <Spinner label="Waiting for browser… Cancel" />
+                    </button>
+                  ) : (
+                    <button className="primary relogin-primary"
+                      disabled={busy !== null}
+                      title={`Log in again as ${org.username} (same alias, correct Salesforce login page)`}
+                      onClick={() => void relogin(org)}>
+                      Log in again
+                    </button>
+                  )
+                )}
                 <button
-                  className="primary" disabled={busy !== null}
+                  className={needsRelogin(org) ? '' : 'primary'}
+                  disabled={busy !== null}
                   onClick={() => void act('open', () => api.openOrg(org.target),
                     `Opening ${org.target} in your browser…`)}
                 >
@@ -1144,6 +1182,19 @@ export default function App() {
             <div key={`${org.target}-${tab}`} className="tab-panel">
             {tab === 'overview' && (
               <section className="card">
+                {needsRelogin(org) && (
+                  <div className="relogin-banner" role="alert">
+                    <div>
+                      <strong>{org.connectedStatus} — this org needs a fresh sign-in.</strong>
+                      <span> Log in again with the same alias ({org.alias ?? org.target});
+                        OrgDesk opens the correct Salesforce login page for this org.</span>
+                    </div>
+                    <button className="primary" disabled={busy !== null}
+                      onClick={() => void relogin(org)}>
+                      {busy === 'relogin' ? 'Waiting for browser…' : 'Log in again'}
+                    </button>
+                  </div>
+                )}
                 <dl className="facts">
                   <Fact label="Instance" value={org.instanceUrl} copy mono />
                   <Fact label="Org ID" value={org.orgId} copy mono />
@@ -1250,6 +1301,11 @@ export default function App() {
             <div className="context-menu-title">
               {orgMenu.org.alias ?? orgMenu.org.username}
             </div>
+            {needsRelogin(orgMenu.org) && (
+              <button role="menuitem" onClick={() => {
+                const o = orgMenu.org; setOrgMenu(null); void relogin(o);
+              }}>Log in again</button>
+            )}
             <button role="menuitem" onClick={async () => {
               const target = orgMenu.org.target; setOrgMenu(null);
               void act('open', () => api.openOrg(target),

@@ -84,6 +84,55 @@ export function logoutUrlFor(req: LoginRequest): string {
   return `${loginInstanceUrl(req)}/secur/logout.jsp`;
 }
 
+/** Statuses that mean the saved sign-in no longer works. */
+export function needsRelogin(org: Pick<Org, 'connectedStatus'>): boolean {
+  const status = (org.connectedStatus ?? '').trim();
+  if (!status || /^(connected|active)$/i.test(status)) return false;
+  return /session expired|expired|not connected|invalid_grant|auth|failed/i.test(status);
+}
+
+const STANDARD_LOGIN_HOSTS = new Set(['login.salesforce.com', 'test.salesforce.com']);
+
+/**
+ * Re-login request for an existing org: same alias, default/Dev Hub
+ * preserved, fresh browser session, and the login URL that matches the
+ * org — a sandbox never goes to login.salesforce.com (and vice versa).
+ * A stored My Domain login URL wins over the standard host so the
+ * browser lands on exactly this org; an unusable stored URL falls back
+ * to the kind-correct standard host instead of being trusted.
+ */
+export function reloginRequest(org: Org): LoginRequest {
+  const alias = org.alias?.trim() && !validateAlias(org.alias)
+    ? org.alias.trim()
+    : (org.username.split('@')[0] ?? 'org').replace(/[^A-Za-z0-9._-]/g, '-')
+      .replace(/^[^A-Za-z0-9]+/, '') || 'org';
+  const base = {
+    alias,
+    setDefault: org.isDefault,
+    setDefaultDevHub: org.isDefaultDevHub,
+    freshLogin: true,
+  };
+  const stored = org.loginUrl ? validateInstanceUrl(org.loginUrl) : {};
+  const storedHost = stored.url ? new URL(stored.url).hostname : '';
+  const storedIsSandboxDomain = storedHost.includes('.sandbox.');
+  if (stored.url && !STANDARD_LOGIN_HOSTS.has(storedHost)
+      && storedIsSandboxDomain === (org.kind === 'sandbox')) {
+    return { ...base, kind: 'custom', instanceUrl: stored.url };
+  }
+  if (org.kind === 'sandbox') return { ...base, kind: 'sandbox' };
+  if (org.kind === 'scratch') {
+    // Scratch orgs only exist on their own My Domain instance.
+    const inst = org.instanceUrl ? validateInstanceUrl(org.instanceUrl) : {};
+    if (inst.url) return { ...base, kind: 'custom', instanceUrl: inst.url };
+  }
+  return { ...base, kind: 'production' };
+}
+
+/** Exact re-login command (allowlist) for an existing org. */
+export function reloginCommand(org: Org): string[] {
+  return commands.login(reloginRequest(org));
+}
+
 /**
  * Salesforce "Log in as another user" (servlet.su) path. Needs BOTH
  * retURL and targetURL or the tab parks on the servlet URL. Requires

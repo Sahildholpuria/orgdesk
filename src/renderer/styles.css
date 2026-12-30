@@ -1804,3 +1804,32 @@ tbody tr { min-height: 36px; }
 /* Tabs wrap to a second row instead of hiding behind scroll */
 .tabs { flex-wrap: wrap; overflow-x: visible; border-radius: 16px; }
 .tabs-scroll { display: none !important; }
+
+/* ---------- v0.7.1 expired-session re-login ---------- */
+button.relogin-btn {
+  flex-shrink: 0; white-space: nowrap; min-height: 28px;
+  padding: 3px 10px; font-size: 12px; font-weight: 600;
+  border-radius: 999px; border: 1px solid rgba(255,255,255,.45);
+  background: linear-gradient(180deg, #ffb224, #f59e0b); color: #3a2400;
+}
+button.relogin-btn:hover:not(:disabled) { filter: brightness(1.07); }
+.org-item.active button.relogin-btn { border-color: rgba(255,255,255,.7); }
+.badge.badge-expired {
+  background: #fde8e8; border-color: #f3b4b4; color: #9b1c1c;
+}
+:root[data-theme='dark'] .badge.badge-expired {
+  background: rgba(255,105,97,.16); border-color: rgba(255,105,97,.45);
+  color: #ffb4ab;
+}
+.relogin-banner {
+  display: flex; gap: 14px; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; margin-bottom: 16px; padding: 14px 16px;
+  border: 1px solid #f3b4b4; border-radius: 12px; background: #fdf2f2;
+  color: #7f1d1d; font-size: 13px; line-height: 1.45;
+}
+:root[data-theme='dark'] .relogin-banner {
+  background: rgba(255,105,97,.10); border-color: rgba(255,105,97,.4);
+  color: #ffd9d4;
+}
+.relogin-banner button { flex-shrink: 0; }
+.org-item-text { flex: 1 1 auto; min-width: 0; }

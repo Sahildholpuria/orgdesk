@@ -229,22 +229,29 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
   }
   const args = commands.login(req);
   if (MOCK) {
+    // Re-login of an existing alias keeps that org (username, kind,
+    // instance) and just flips it back to Connected — same as the CLI.
+    const existing = mockState.find((o) => o.alias === req.alias.trim());
     mockState = [
       ...mockState.filter((o) => o.alias !== req.alias.trim()).map((o) => ({
         ...o,
         isDefault: req.setDefault ? false : o.isDefault,
         isDefaultDevHub: req.setDefaultDevHub ? false : o.isDefaultDevHub,
       })),
-      {
-        target: req.alias.trim(), alias: req.alias.trim(),
-        username: `you@${req.alias.trim().toLowerCase()}.example`,
-        orgId: '00D000000000001',
-        instanceUrl: 'https://example.my.salesforce.com',
-        kind: req.kind === 'sandbox' ? 'sandbox' : 'production',
-        connectedStatus: 'Connected',
-        isDefault: req.setDefault, isDefaultDevHub: req.setDefaultDevHub,
-        isDevHub: req.setDefaultDevHub, isSandbox: req.kind === 'sandbox',
-      },
+      existing
+        ? { ...existing, connectedStatus: 'Connected',
+            isDefault: req.setDefault || existing.isDefault,
+            isDefaultDevHub: req.setDefaultDevHub || existing.isDefaultDevHub }
+        : {
+          target: req.alias.trim(), alias: req.alias.trim(),
+          username: `you@${req.alias.trim().toLowerCase()}.example`,
+          orgId: '00D000000000001',
+          instanceUrl: 'https://example.my.salesforce.com',
+          kind: req.kind === 'sandbox' ? 'sandbox' : 'production',
+          connectedStatus: 'Connected',
+          isDefault: req.setDefault, isDefaultDevHub: req.setDefaultDevHub,
+          isDevHub: req.setDefaultDevHub, isSandbox: req.kind === 'sandbox',
+        },
     ];
     return { ok: true, data: structuredClone(mockState), log: mockLog(args) };
   }
@@ -256,7 +263,7 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
     // page silently re-authorises the previously signed-in user even
     // after they were de-authorised from the CLI.
     await shell.openExternal(logoutUrlFor(req));
-    await new Promise((r) => setTimeout(r, 3000));
+    await new Promise((r) => setTimeout(r, 1200));
   }
   // Web login waits for the person to finish in their browser — no short timeout,
   // and the UI offers Cancel (cancelLogin kills this child).
@@ -288,8 +295,14 @@ export async function login(req: LoginRequest): Promise<ActionResult<Org[]>> {
       log,
     };
   }
+  // Single refresh: one `sf org list`, no per-org display calls. The
+  // org we just authorised is Connected by definition, even if the
+  // list still carries its pre-login status.
   const refreshed = await listOrgs();
-  return { ok: true, data: refreshed.data ?? [], log };
+  const data = (refreshed.data ?? []).map((o) =>
+    o.alias === req.alias.trim() || o.target === req.alias.trim()
+      ? { ...o, connectedStatus: 'Connected' } : o);
+  return { ok: true, data, log };
 }
 
 export function cancelLogin(): boolean {

@@ -20,7 +20,7 @@ export const mockOrgs: Org[] = [
     target: 'QA-Dev', alias: 'QA-Dev', username: 'qa@acme.example.qadev',
     orgId: '00D8c000002PQRS', instanceUrl: 'https://acme--qadev.sandbox.my.salesforce.com',
     loginUrl: 'https://test.salesforce.com', kind: 'sandbox',
-    connectedStatus: 'Connected', isDefault: false, isDefaultDevHub: false,
+    connectedStatus: 'Session expired', isDefault: false, isDefaultDevHub: false,
     isDevHub: false, isSandbox: true, edition: 'Developer Edition',
   },
   {

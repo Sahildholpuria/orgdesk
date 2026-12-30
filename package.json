@@ -83,5 +83,5 @@
     "typecheck": "tsc --noEmit",
     "icon": "node scripts/generate-icon.mjs"
   },
-  "version": "0.7.0"
+  "version": "0.7.1"
 }

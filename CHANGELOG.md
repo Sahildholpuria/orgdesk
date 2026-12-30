@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1 — 2026-12-30
+
+- **Log in again** for expired/disconnected orgs: prominent button in
+  the sidebar, org header, Overview and right-click menu. Re-runs web
+  login with the same alias, the correct login page for the org kind
+  (sandbox → test.salesforce.com, production → login.salesforce.com,
+  stored My Domain → that domain), a fresh browser session, and
+  default/Dev Hub preserved
+- Faster login: shorter fresh-session wait and a single org-list
+  refresh after login (no per-org display calls)
+
 ## 0.7.0 — 2026-12-27
 
 - Full UI audit fixes: tabs fit without clipping, duplicate Collapse

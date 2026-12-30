@@ -33,20 +33,25 @@ export const fallbackApi: OrgDeskApi = {
   listOrgs: async () => result(structuredClone(state), 'sf org list --json'),
   refreshStatuses: async () => result(structuredClone(state), 'sf org display (each org)'),
   login: async (req: LoginRequest) => {
+    const existing = state.find((o) => o.alias === req.alias.trim());
     state = [
       ...state.filter((o) => o.alias !== req.alias.trim()).map((o) => ({
         ...o,
         isDefault: req.setDefault ? false : o.isDefault,
         isDefaultDevHub: req.setDefaultDevHub ? false : o.isDefaultDevHub,
       })),
-      {
-        target: req.alias.trim(), alias: req.alias.trim(),
-        username: `you@${req.alias.trim().toLowerCase()}.example`,
-        kind: req.kind === 'sandbox' ? 'sandbox' : 'production',
-        connectedStatus: 'Connected', isDefault: req.setDefault,
-        isDefaultDevHub: req.setDefaultDevHub, isDevHub: req.setDefaultDevHub,
-        isSandbox: req.kind === 'sandbox',
-      },
+      existing
+        ? { ...existing, connectedStatus: 'Connected',
+            isDefault: req.setDefault || existing.isDefault,
+            isDefaultDevHub: req.setDefaultDevHub || existing.isDefaultDevHub }
+        : {
+          target: req.alias.trim(), alias: req.alias.trim(),
+          username: `you@${req.alias.trim().toLowerCase()}.example`,
+          kind: req.kind === 'sandbox' ? 'sandbox' : 'production',
+          connectedStatus: 'Connected', isDefault: req.setDefault,
+          isDefaultDevHub: req.setDefaultDevHub, isDevHub: req.setDefaultDevHub,
+          isSandbox: req.kind === 'sandbox',
+        },
     ];
     return result(structuredClone(state), `sf org login web --alias ${req.alias.trim()}`);
   },

@@ -46,6 +46,7 @@ This downloads the latest release and installs OrgDesk into `/Applications`. Org
 - **Add an org with buttons** — choose Sandbox, Production/Dev, or My Domain, give it an alias (e.g. `UAT`), and sign in on Salesforce's own login page in your browser. No terminal, no commands to remember.
 - **Orgs grouped into sections** — Production, Sandboxes, Scratch orgs, Dev Hubs and Other, each with its own count — plus search, kind badges, default/Dev Hub markers and scratch expiry.
 - **Open an org** in your browser in one click.
+- **Session expired? Log in again** — one click re-runs web login with the same alias on the correct Salesforce login page for that org (sandbox, production or its My Domain), keeping default/Dev Hub.
 - **Set the default org / default Dev Hub.**
 - **Log out** of an org (with confirmation).
 - **Org details** — instance URL, org ID, edition, login URL, and full `sf org display` output with tokens removed.
